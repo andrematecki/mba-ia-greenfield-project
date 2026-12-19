@@ -54,6 +54,10 @@ _Subprojects in scope:_
 **Decision:** A (BullMQ + Redis-compatível via @nestjs/bullmq)
 **Libraries:** `@nestjs/bullmq`, `bullmq`
 
+**Revisions:**
+
+- 2026-12-19 — Imagem do serviço de fila fixada em `valkey/valkey:9.2-alpine` (tag de minor fixa; Valkey 9 é a linha atual, não 8 como previsto na recomendação), iniciada com `--maxmemory-policy noeviction` — requisito obrigatório do BullMQ, que também aceita Redis ≥ 6.2 ou servidores compatíveis (confirmado via context7, docs.bullmq.io). _Rationale:_ OQ-16 — licença BSD e mesma família do ElastiCache Valkey; resolve a escolha que a recomendação deixou para o `plan-resolve`.
+
 ---
 
 ## TD-02: Estratégia de Upload de Arquivos de até 10GB
@@ -105,6 +109,10 @@ _Subprojects in scope:_
 **Recommendation:** **Option A**. Um único valor de parte controlado pelo servidor simplifica o contrato e os testes. A dupla checagem (declarado no início, `HeadObject` no fim) fecha o limite de 10GB sem depender do cliente. Os valores exatos (`UPLOAD_MAX_BYTES`, `UPLOAD_PART_SIZE_BYTES`, `UPLOAD_URL_TTL_SECONDS`) ficam em env com validação Joi.
 
 **Decision:** A (Tamanho de parte fixo do servidor + validação declarada e verificada)
+
+**Revisions:**
+
+- 2026-12-19 — Formatos aceitos (lista fechada): MP4 (vídeo H.264 + áudio AAC) e WebM (vídeo VP8/VP9 + áudio Opus/Vorbis). Validação em dois pontos: (1) no pré-cadastro, o MIME/extensão declarados fora da lista são rejeitados de forma síncrona (4xx, código de domínio no envelope de phase-02-auth/TD-07); (2) no worker, o ffprobe confirma container e codecs reais — divergência grava `failed` + `failure_reason` (TD-08). _Rationale:_ AMB-6 — fecha a lista exemplificativa da resolução de AMB-5 e define onde a regra é aplicada.
 
 ---
 
@@ -258,6 +266,10 @@ _Subprojects in scope:_
 
 **Decision:** A (status de processamento draft → processing → ready | failed + failure_reason)
 
+**Revisions:**
+
+- 2026-12-19 — Confirmado via context7 (minio/minio docs/config): o MinIO expira uploads multipart incompletos por padrão após 24h (`MINIO_API_STALE_UPLOADS_EXPIRY`, default `24h`), com limpeza a cada 6h (`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL`, default `6h`). O padrão é mantido; nada é configurado no compose. Em produção (AWS S3) segue valendo a regra de lifecycle `AbortIncompleteMultipartUpload` como requisito de deploy. _Rationale:_ OQ-19 — confirmação prevista na recomendação; vale para qualquer distribuição do MinIO escolhida em TD-14.
+
 ---
 
 ## TD-09: Estratégia de Identificador da URL Única
@@ -347,6 +359,10 @@ _Subprojects in scope:_
 **Decision:** A (AWS SDK v3)
 **Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
 
+**Revisions:**
+
+- 2026-12-19 — `S3Client` configurado com `requestChecksumCalculation: 'WHEN_REQUIRED'` e `responseChecksumValidation: 'WHEN_REQUIRED'`. Desde a v3.729.0 o padrão é `WHEN_SUPPORTED` (CRC32 automático), que serviços S3-compatíveis podem não aceitar e que pode acrescentar parâmetros de checksum às URLs pré-assinadas das partes que o navegador não consegue satisfazer (confirmado via context7, aws-sdk-js-v3 supplemental-docs). Versões: `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` `^3.1194.0` (mesma versão nos dois). _Rationale:_ OQ-18 — compatibilidade com MinIO e com o cliente do navegador; os testes de integração (TD-15) cobrem o fluxo de partes.
+
 ---
 
 ## TD-12: Organização de Buckets e Chaves no Object Storage
@@ -435,6 +451,10 @@ _Subprojects in scope:_
 
 **Decision:** A (minio/minio com tag RELEASE.* fixa + serviço init mc)
 
+**Revisions:**
+
+- 2026-12-19 — **Opção A deixou de ser viável:** em 2026-12-19 nenhuma tag `minio/minio` nem `minio/mc` (nem `RELEASE.*`, nem `latest`) pode ser baixada do Docker Hub ou do quay.io (`docker manifest inspect` falha; a API do Docker Hub retorna 404 para o repositório). `cgr.dev/chainguard/minio:latest` e `cgr.dev/chainguard/minio-client:latest` respondem. A decisão não foi trocada aqui: a substituição pela Opção B (com pin por digest, já que a Chainguard só garante `latest` gratuita) será feita via `/decide`. _Rationale:_ OQ-17 — premissa da opção escolhida invalidada pelo registry; OQ-17 permanece aberta até a substituição.
+
 ---
 
 ## TD-15: Estratégia de Testes com Infra Real (storage, fila, worker)
@@ -465,6 +485,12 @@ _Subprojects in scope:_
 **Recommendation:** **Option A**. É a evolução direta do padrão já adotado para o Postgres (serviços do Compose, banco compartilhado, `--runInBand`) e cumpre "infra real" sem Docker-in-Docker. O isolamento por bucket e prefixo de fila próprios resolve o risco do worker de dev consumir jobs de teste. O `plan-build` deve incluir a atualização de `external-systems.md` (storage real em vez de filesystem local) como entregável.
 
 **Decision:** A (Serviços do Compose + isolamento lógico + processor in-process nos testes)
+
+**Revisions:**
+
+- 2026-12-19 — Endpoint público no ambiente de teste: os testes rodam dentro do container `nestjs-api`, onde `localhost:9000` não alcança o MinIO; no ambiente de teste `S3_PUBLIC_ENDPOINT` = `S3_ENDPOINT` = `http://minio:9000` (nome do serviço do Compose), e os testes seguem as URLs pré-assinadas de verdade (PUT das partes, GET do 302). O dev mantém `localhost:9000` para o navegador (TD-13). _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — URL assinada para o host não é alcançável de dentro do container.
+- 2026-12-19 — Mecanismo de env de teste: hoje o Jest usa `setupFiles: ["dotenv/config"]` (package.json e test/jest-e2e.json) e carrega o mesmo `.env` do dev. Um setup próprio (ex.: `test/setup-env.ts`) carrega o `.env` e em seguida o `.env.test` com override, e substitui `dotenv/config` nas duas configs do Jest. O `.env.test` é versionado e contém só os overrides de teste (`S3_BUCKET`, `S3_PUBLIC_ENDPOINT`, prefixo da fila BullMQ, demais que o plano exigir); o bucket de teste é provisionado pelo mesmo serviço init de TD-14. _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — sem env de teste, o isolamento por bucket/prefixo da recomendação não tem como acontecer.
+- 2026-12-19 — Atualização do guia de testes como entregável do `plan-build`: além de `references/external-systems.md` (já previsto), o plano deve corrigir em `.claude/skills/testing-guide-nestjs-project/` a linha "Service with side-effect dep (email, storage) → … or local adapter" (`SKILL.md:70`), `artifacts/services.md:23` e `:168` e a seção "Object Storage — Local Filesystem" de `references/external-systems.md`, trocando para MinIO real com isolamento por bucket/prefixo. _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — o guia contradiz TD-15 e é herdado pelo `context.md` (`## Testing Requirements`).
 
 ---
 

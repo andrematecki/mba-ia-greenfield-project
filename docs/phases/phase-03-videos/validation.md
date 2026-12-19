@@ -2,7 +2,7 @@
 kind: phase
 name: phase-03-videos
 status: dirty
-issue_count: 5
+issue_count: 1
 sources_mtime:
   docs/phases/phase-03-videos/context.md: "2026-12-19T16:36:11-03:00"
   docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:34:58-03:00"
@@ -92,20 +92,36 @@ issues:
     summary: "TD-15 pendente — Estratégia de Testes com Infra Real"
     resolved_by: phase-03-videos/TD-15
   - id: AMB-6
-    status: open
+    status: resolved
     summary: "Lista exata de formatos aceitos e ponto de validação (início vs worker) indefinidos"
+    resolved_by: phase-03-videos/TD-03
   - id: OQ-16
-    status: open
+    status: resolved
     summary: "TD-01 — imagem do serviço de fila (Redis 8 vs Valkey 8) não fixada"
+    resolved_by: phase-03-videos/TD-01
   - id: OQ-17
     status: open
     summary: "TD-14 — tag RELEASE.* do MinIO (e do init mc) não fixada"
   - id: OQ-18
-    status: open
+    status: resolved
     summary: "TD-11 — versões do AWS SDK v3 e ajuste de checksum p/ MinIO não confirmados"
+    resolved_by: phase-03-videos/TD-11
   - id: OQ-19
-    status: open
+    status: resolved
     summary: "TD-08 — expiração padrão de multipart incompleto no MinIO não confirmada"
+    resolved_by: phase-03-videos/TD-08
+  - id: IC-1
+    status: resolved
+    summary: "URL assinada com S3_PUBLIC_ENDPOINT=localhost inalcançável nos testes em container"
+    resolved_by: phase-03-videos/TD-15
+  - id: AMB-7
+    status: resolved
+    summary: "Sem env de teste: Jest carrega o .env do dev; bucket/prefixo de teste sem mecanismo"
+    resolved_by: phase-03-videos/TD-15
+  - id: ICC-1
+    status: resolved
+    summary: "Guia de testes herdado prescreve storage em filesystem local, contra TD-15"
+    resolved_by: phase-03-videos/TD-15
 advisories: []
 ---
 
@@ -119,7 +135,7 @@ _None._
 
 ### Ambiguities
 
-- **AMB-6** — A resolução de AMB-5 diz "aceitar apenas formatos que o navegador reproduz (ex.: MP4/H.264, WebM), validados via TD-03", mas (a) a lista é exemplificativa ("ex."), e (b) a recomendação de TD-03 em `## Decisions Detail` trata só de tamanho, tamanho de parte e TTL das URLs, sem citar formato. Um implementador precisaria perguntar: quais containers/codecs exatos são aceitos, e onde a regra é aplicada — no pré-cadastro (MIME/extensão declarados, rejeição síncrona), no worker (codec real via ffprobe → `failed` + `failure_reason` de TD-08), ou em ambos? Explicit choice: fixar a lista fechada (container + codec de vídeo/áudio) e o(s) ponto(s) de validação, registrando como revisão de TD-03 (ou de TD-08 para a parte do worker).
+_None._
 
 ### Missing Decisions
 
@@ -135,10 +151,7 @@ _None._
 
 ### Unresolved Open Questions
 
-- **OQ-16** — TD-01 decidiu BullMQ sobre "Redis-compatível", mas a recomendação deixa em aberto: "Entre Redis 8 e Valkey 8 [...] a imagem é fixada no `plan-resolve`". Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (escolher Redis 8 ou Valkey 8 e a tag exata da imagem, registrando como `**Revisions:**` em TD-01).
-- **OQ-17** — TD-14: "A tag exata é fixada no `plan-resolve`" (imagem `minio/minio` `RELEASE.*` e cliente `mc` do serviço init). Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (fixar as duas tags como revisão de TD-14).
-- **OQ-18** — TD-11: "As versões e o ajuste de checksum são confirmados via context7 no `plan-resolve`" (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`; comportamento padrão de checksums do SDK v3 recente frente ao MinIO fixado em TD-14). Resolution: resolve via /plan-resolve 03 (confirmar via context7 e registrar a configuração de checksum como revisão de TD-11; as versões entram em `library-refs.md`).
-- **OQ-19** — TD-08: "o MinIO expira uploads multipart parados por conta própria; o comportamento e o prazo padrão são confirmados via context7 no `plan-resolve`". Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (confirmar o comportamento/prazo para a tag escolhida em OQ-17 e registrar como revisão de TD-08; se não houver expiração automática, decidir o tratamento em dev).
+- **OQ-17** — TD-14: "A tag exata é fixada no `plan-resolve`" (imagem `minio/minio` `RELEASE.*` e cliente `mc` do serviço init). Não há revisão registrada. Atualização do /plan-resolve (2026-12-19): nenhuma tag `minio/minio` nem `minio/mc` pode mais ser baixada (Docker Hub e quay.io); a Opção A ficou inviável e o fato foi registrado como revisão de TD-14. Resolution: substituir TD-14 pela Opção B (Chainguard `cgr.dev/chainguard/minio` + `minio-client`, com pin por digest) via `/decide`, depois /plan-context 03 → /plan-validate 03.
 
 ### UI Coverage Gaps
 
@@ -167,3 +180,10 @@ _None._ _(UI Inventory com placeholder deferred — Check 7 não se aplica.)_
 - **OQ-13** _(resolved_by phase-03-videos/TD-13)_ — TD-13 pendente — Endpoint Público vs Interno para URLs Pré-assinadas.
 - **OQ-14** _(resolved_by phase-03-videos/TD-14)_ — TD-14 pendente — Imagem do MinIO e Provisionamento do Bucket no Compose.
 - **OQ-15** _(resolved_by phase-03-videos/TD-15)_ — TD-15 pendente — Estratégia de Testes com Infra Real.
+- **AMB-6** _(resolved_by phase-03-videos/TD-03)_ — Lista exata de formatos aceitos e ponto de validação. Revisão de TD-03: MP4 (H.264 + AAC) e WebM (VP8/VP9 + Opus/Vorbis); rejeição síncrona no pré-cadastro pelo MIME/extensão declarados + confirmação por ffprobe no worker (`failed` + `failure_reason`).
+- **OQ-16** _(resolved_by phase-03-videos/TD-01)_ — Imagem do serviço de fila. Revisão de TD-01: `valkey/valkey:9.2-alpine` com `--maxmemory-policy noeviction`.
+- **OQ-18** _(resolved_by phase-03-videos/TD-11)_ — Versões do AWS SDK v3 e checksum. Revisão de TD-11: `^3.1194.0` nos dois pacotes; `requestChecksumCalculation`/`responseChecksumValidation` = `WHEN_REQUIRED`.
+- **OQ-19** _(resolved_by phase-03-videos/TD-08)_ — Expiração de multipart incompleto no MinIO. Revisão de TD-08: padrão confirmado (24h, limpeza a cada 6h), mantido sem configuração.
+- **IC-1** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: testes rodam no container `nestjs-api`, onde URLs assinadas para `localhost:9000` não alcançam o MinIO. Revisão de TD-15: no ambiente de teste `S3_PUBLIC_ENDPOINT` = `S3_ENDPOINT` = `http://minio:9000`; os testes seguem as URLs pré-assinadas de verdade.
+- **AMB-7** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: o Jest (`setupFiles: dotenv/config`) carrega o `.env` do dev. Revisão de TD-15: setup próprio carrega `.env` + `.env.test` (override, versionado, só overrides de teste) e substitui `dotenv/config` no package.json e no jest-e2e.json.
+- **ICC-1** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: o guia de testes (`SKILL.md:70`, `artifacts/services.md:23,168`, `references/external-systems.md` §Object Storage) prescreve storage em filesystem local. Revisão de TD-15: a correção desses trechos para MinIO real é entregável do `plan-build`.

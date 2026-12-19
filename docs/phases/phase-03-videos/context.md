@@ -3,11 +3,12 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-19T11:34:56-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:34:58-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:53:24-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-19T11:34:56-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-19T11:34:56-03:00"
   docs/phases/phase-02-auth/context.md: "2026-12-19T11:34:56-03:00"
   docs/phases/phase-02-auth-frontend/context.md: "2026-12-19T11:34:56-03:00"
+  docs/phases/phase-03-videos/library-refs.md: "2026-12-19T16:55:21-03:00"
   .claude/skills/testing-guide-nestjs-project/SKILL.md: "2026-12-19T11:34:56-03:00"
 ---
 
@@ -45,20 +46,26 @@ sources_mtime:
 | Ref | Source | Scope | Topic | Status | Decision | Libraries | Renders in |
 |-----|--------|-------|-------|--------|----------|-----------|------------|
 | phase-03-videos/TD-01 | phase | Backend | Tecnologia da Fila de Processamento | decided | A (BullMQ + Redis-compatível via @nestjs/bullmq) | @nestjs/bullmq, bullmq | — |
+|     └─ Last revision: 2026-12-19 — Imagem do serviço de fila fixada em `valkey/valkey:9.2-alpine` (tag de minor fixa; Valk… | | | | | | | |
 | phase-03-videos/TD-02 | phase | Cross-layer | Estratégia de Upload de Arquivos de até 10GB | decided | A (S3 Multipart Upload com URLs pré-assinadas por parte) | — | — |
 | phase-03-videos/TD-03 | phase | Cross-layer | Limites e Políticas do Upload (tamanho, partes, expiração…) | decided | A (Tamanho de parte fixo do servidor + validação declarada e verificada) | — | — |
+|     └─ Last revision: 2026-12-19 — Formatos aceitos (lista fechada): MP4 (vídeo H.264 + áudio AAC) e WebM (vídeo VP8/VP9 +… | | | | | | | |
 | phase-03-videos/TD-04 | phase | Backend | Gatilho de Fim de Upload e Publicação do Job (DB ↔ fila) | decided | A (Endpoint explícito de conclusão + enqueue após commit com jobId determinístico) | — | — |
 | phase-03-videos/TD-05 | phase | Repo-wide | Forma de Execução do Worker de Vídeo | decided | A (Mesmo codebase nestjs-project/, segundo entrypoint, container video-worker) | — | — |
 | phase-03-videos/TD-06 | phase | Backend | Invocação do FFmpeg/ffprobe e Acesso ao Arquivo de Origem | decided | A (ffprobe/ffmpeg via child_process.spawn lendo de URL pré-assinada) | — | — |
 | phase-03-videos/TD-07 | phase | Backend | Política de Seleção do Frame da Thumbnail | decided | B (Filtro thumbnail do FFmpeg a partir de offset) | — | — |
 | phase-03-videos/TD-08 | phase | Backend | Ciclo de Status do Vídeo e Tratamento de Falhas | decided | A (status de processamento draft → processing → ready \| failed + failure_reason) | — | — |
+|     └─ Last revision: 2026-12-19 — Confirmado via context7 (minio/minio docs/config): o MinIO expira uploads multipart inc… | | | | | | | |
 | phase-03-videos/TD-09 | phase | Cross-layer | Estratégia de Identificador da URL Única | decided | B (Código público curto aleatório base64url de 11 chars, UNIQUE) | — | — |
 | phase-03-videos/TD-10 | phase | Cross-layer | Entrega de Streaming e Download | decided | A (302 para URL GET pré-assinada de curta duração) | — | — |
 | phase-03-videos/TD-11 | phase | Backend | Cliente S3 no Node | decided | A (AWS SDK v3) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner | — |
+|     └─ Last revision: 2026-12-19 — `S3Client` configurado com `requestChecksumCalculation: 'WHEN_REQUIRED'` e `responseChe… | | | | | | | |
 | phase-03-videos/TD-12 | phase | Backend | Organização de Buckets e Chaves no Object Storage | decided | A (Um bucket, prefixo por vídeo com a PK interna) | — | — |
 | phase-03-videos/TD-13 | phase | Cross-layer | Endpoint Público vs Interno para Assinatura de URLs Pré-ass… | decided | A (S3_ENDPOINT interno + S3_PUBLIC_ENDPOINT) | — | — |
 | phase-03-videos/TD-14 | phase | Repo-wide | Imagem do MinIO e Provisionamento do Bucket no Compose | decided | A (minio/minio com tag RELEASE.* fixa + serviço init mc) | — | — |
+|     └─ Last revision: 2026-12-19 — **Opção A deixou de ser viável:** em 2026-12-19 nenhuma tag `minio/minio` nem `minio/mc… | | | | | | | |
 | phase-03-videos/TD-15 | phase | Backend | Estratégia de Testes com Infra Real (storage, fila, worker) | decided | A (Serviços do Compose + isolamento lógico + processor in-process nos testes) | — | — |
+|     └─ Last revision: 2026-12-19 — Atualização do guia de testes como entregável do `plan-build`: além de `references/exte… | | | | | | | |
 
 _Source files:_
 
@@ -85,6 +92,10 @@ _Source files:_
 **Recommendation:** É a única opção com integração oficial no NestJS 11 e que já é o padrão prescrito pela skill do projeto. Cobre retry, deduplicação e eventos de falha sem código de infraestrutura próprio, e entrega um serviço de fila distinto no Compose. A perda de atomicidade com o Postgres, que é a vantagem real do pg-boss, é resolvida de forma barata em TD-04 com `jobId` determinístico. Entre Redis 8 e Valkey 8, ambos são compatíveis com o BullMQ; a imagem é fixada no `plan-resolve`.
 **Libraries:** `@nestjs/bullmq`, `bullmq`
 
+**Revisions:**
+
+- 2026-12-19 — Imagem do serviço de fila fixada em `valkey/valkey:9.2-alpine` (tag de minor fixa; Valkey 9 é a linha atual, não 8 como previsto na recomendação), iniciada com `--maxmemory-policy noeviction` — requisito obrigatório do BullMQ, que também aceita Redis ≥ 6.2 ou servidores compatíveis (confirmado via context7, docs.bullmq.io). _Rationale:_ OQ-16 — licença BSD e mesma família do ElastiCache Valkey; resolve a escolha que a recomendação deixou para o `plan-resolve`.
+
 ### phase-03-videos/TD-02
 
 **Recommendation:** É a única opção em que a API não toca nos bytes, o que atende de forma direta o critério "sem segurar a API durante o envio". O protocolo é o mesmo do S3 real que substitui o MinIO em produção, e a retomada exigida pelo project-plan vem de `ListParts`, sem servidor de estado adicional. O custo de orquestração no cliente fica para a fase de UI, e o Uppy (plugin `AwsS3`) já implementa esse lado se a Fase 04/05 quiser.
@@ -94,6 +105,10 @@ _Source files:_
 
 **Recommendation:** Um único valor de parte controlado pelo servidor simplifica o contrato e os testes. A dupla checagem (declarado no início, `HeadObject` no fim) fecha o limite de 10GB sem depender do cliente. Os valores exatos (`UPLOAD_MAX_BYTES`, `UPLOAD_PART_SIZE_BYTES`, `UPLOAD_URL_TTL_SECONDS`) ficam em env com validação Joi.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-19 — Formatos aceitos (lista fechada): MP4 (vídeo H.264 + áudio AAC) e WebM (vídeo VP8/VP9 + áudio Opus/Vorbis). Validação em dois pontos: (1) no pré-cadastro, o MIME/extensão declarados fora da lista são rejeitados de forma síncrona (4xx, código de domínio no envelope de phase-02-auth/TD-07); (2) no worker, o ffprobe confirma container e codecs reais — divergência grava `failed` + `failure_reason` (TD-08). _Rationale:_ AMB-6 — fecha a lista exemplificativa da resolução de AMB-5 e define onde a regra é aplicada.
 
 ### phase-03-videos/TD-04
 
@@ -122,6 +137,10 @@ _Source files:_
 - **Vídeo preso em `draft` no banco**: sem limpeza nesta fase; registrado como dívida conhecida para uma fase futura (ex.: job periódico que aborta o multipart e descarta rascunhos antigos).
 **Libraries:** —
 
+**Revisions:**
+
+- 2026-12-19 — Confirmado via context7 (minio/minio docs/config): o MinIO expira uploads multipart incompletos por padrão após 24h (`MINIO_API_STALE_UPLOADS_EXPIRY`, default `24h`), com limpeza a cada 6h (`MINIO_API_STALE_UPLOADS_CLEANUP_INTERVAL`, default `6h`). O padrão é mantido; nada é configurado no compose. Em produção (AWS S3) segue valendo a regra de lifecycle `AbortIncompleteMultipartUpload` como requisito de deploy. _Rationale:_ OQ-19 — confirmação prevista na recomendação; vale para qualquer distribuição do MinIO escolhida em TD-14.
+
 ### phase-03-videos/TD-09
 
 **Recommendation:** Atende "curta" e "nunca conflite" com garantia no banco (índice único), mantém a PK interna desacoplada da URL pública e não adiciona dependência. Gerar o código no pré-cadastro (TD-02) deixa a URL conhecida desde o início do upload.
@@ -136,6 +155,10 @@ _Source files:_
 
 **Recommendation:** É o cliente do ambiente-alvo de produção, cobre todas as operações exigidas por TD-02, TD-04, TD-06 e TD-10, e não depende do futuro incerto do ecossistema MinIO community. As versões e o ajuste de checksum são confirmados via context7 no `plan-resolve`.
 **Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
+
+**Revisions:**
+
+- 2026-12-19 — `S3Client` configurado com `requestChecksumCalculation: 'WHEN_REQUIRED'` e `responseChecksumValidation: 'WHEN_REQUIRED'`. Desde a v3.729.0 o padrão é `WHEN_SUPPORTED` (CRC32 automático), que serviços S3-compatíveis podem não aceitar e que pode acrescentar parâmetros de checksum às URLs pré-assinadas das partes que o navegador não consegue satisfazer (confirmado via context7, aws-sdk-js-v3 supplemental-docs). Versões: `@aws-sdk/client-s3` e `@aws-sdk/s3-request-presigner` `^3.1194.0` (mesma versão nos dois). _Rationale:_ OQ-18 — compatibilidade com MinIO e com o cliente do navegador; os testes de integração (TD-15) cobrem o fluxo de partes.
 
 ### phase-03-videos/TD-12
 
@@ -152,10 +175,20 @@ _Source files:_
 **Recommendation:** (imagem oficial com tag `RELEASE.*` fixa + init `mc`). É uma escolha deliberada para **dev/teste local**, onde o risco de CVE é baixo e a reprodutibilidade importa mais, e isso deve ficar registrado no `CLAUDE.md` como limitação conhecida. A troca para uma imagem mantida (Opção B) fica isolada no `compose.yaml`, e em produção o alvo é o S3. A tag exata é fixada no `plan-resolve`.
 **Libraries:** —
 
+**Revisions:**
+
+- 2026-12-19 — **Opção A deixou de ser viável:** em 2026-12-19 nenhuma tag `minio/minio` nem `minio/mc` (nem `RELEASE.*`, nem `latest`) pode ser baixada do Docker Hub ou do quay.io (`docker manifest inspect` falha; a API do Docker Hub retorna 404 para o repositório). `cgr.dev/chainguard/minio:latest` e `cgr.dev/chainguard/minio-client:latest` respondem. A decisão não foi trocada aqui: a substituição pela Opção B (com pin por digest, já que a Chainguard só garante `latest` gratuita) será feita via `/decide`. _Rationale:_ OQ-17 — premissa da opção escolhida invalidada pelo registry; OQ-17 permanece aberta até a substituição.
+
 ### phase-03-videos/TD-15
 
 **Recommendation:** É a evolução direta do padrão já adotado para o Postgres (serviços do Compose, banco compartilhado, `--runInBand`) e cumpre "infra real" sem Docker-in-Docker. O isolamento por bucket e prefixo de fila próprios resolve o risco do worker de dev consumir jobs de teste. O `plan-build` deve incluir a atualização de `external-systems.md` (storage real em vez de filesystem local) como entregável.
 **Libraries:** —
+
+**Revisions:**
+
+- 2026-12-19 — Endpoint público no ambiente de teste: os testes rodam dentro do container `nestjs-api`, onde `localhost:9000` não alcança o MinIO; no ambiente de teste `S3_PUBLIC_ENDPOINT` = `S3_ENDPOINT` = `http://minio:9000` (nome do serviço do Compose), e os testes seguem as URLs pré-assinadas de verdade (PUT das partes, GET do 302). O dev mantém `localhost:9000` para o navegador (TD-13). _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — URL assinada para o host não é alcançável de dentro do container.
+- 2026-12-19 — Mecanismo de env de teste: hoje o Jest usa `setupFiles: ["dotenv/config"]` (package.json e test/jest-e2e.json) e carrega o mesmo `.env` do dev. Um setup próprio (ex.: `test/setup-env.ts`) carrega o `.env` e em seguida o `.env.test` com override, e substitui `dotenv/config` nas duas configs do Jest. O `.env.test` é versionado e contém só os overrides de teste (`S3_BUCKET`, `S3_PUBLIC_ENDPOINT`, prefixo da fila BullMQ, demais que o plano exigir); o bucket de teste é provisionado pelo mesmo serviço init de TD-14. _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — sem env de teste, o isolamento por bucket/prefixo da recomendação não tem como acontecer.
+- 2026-12-19 — Atualização do guia de testes como entregável do `plan-build`: além de `references/external-systems.md` (já previsto), o plano deve corrigir em `.claude/skills/testing-guide-nestjs-project/` a linha "Service with side-effect dep (email, storage) → … or local adapter" (`SKILL.md:70`), `artifacts/services.md:23` e `:168` e a seção "Object Storage — Local Filesystem" de `references/external-systems.md`, trocando para MinIO real com isolamento por bucket/prefixo. _Rationale:_ ponto levantado pelo usuário no `plan-resolve` — o guia contradiz TD-15 e é herdado pelo `context.md` (`## Testing Requirements`).
 
 ## Inherited Decisions Detail
 
