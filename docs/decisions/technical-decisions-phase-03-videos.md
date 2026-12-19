@@ -449,11 +449,13 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A** (imagem oficial com tag `RELEASE.*` fixa + init `mc`). É uma escolha deliberada para **dev/teste local**, onde o risco de CVE é baixo e a reprodutibilidade importa mais, e isso deve ficar registrado no `CLAUDE.md` como limitação conhecida. A troca para uma imagem mantida (Opção B) fica isolada no `compose.yaml`, e em produção o alvo é o S3. A tag exata é fixada no `plan-resolve`.
 
-**Decision:** A (minio/minio com tag RELEASE.* fixa + serviço init mc)
+**Decision:** B (cgr.dev/chainguard/minio + cgr.dev/chainguard/minio-client, pin por digest + serviço init mc)
 
 **Revisions:**
 
 - 2026-12-19 — **Opção A deixou de ser viável:** em 2026-12-19 nenhuma tag `minio/minio` nem `minio/mc` (nem `RELEASE.*`, nem `latest`) pode ser baixada do Docker Hub ou do quay.io (`docker manifest inspect` falha; a API do Docker Hub retorna 404 para o repositório). `cgr.dev/chainguard/minio:latest` e `cgr.dev/chainguard/minio-client:latest` respondem. A decisão não foi trocada aqui: a substituição pela Opção B (com pin por digest, já que a Chainguard só garante `latest` gratuita) será feita via `/decide`. _Rationale:_ OQ-17 — premissa da opção escolhida invalidada pelo registry; OQ-17 permanece aberta até a substituição.
+- 2026-12-19 — **Decisão trocada de A para B:** `cgr.dev/chainguard/minio@sha256:e4d7e793dd1057d6b5c1157100022f00b3f78ca562aded06e88a6c32f75cb9a6` e `cgr.dev/chainguard/minio-client@sha256:539c8423e32b186cacfb5d02730337a8ad1aa1b2af32db23bbbc5b68d4692a78` (digests de `latest` em 2026-12-19). O arranjo do serviço init continua o mesmo. O digest é atualizado de forma deliberada, nunca por `latest` flutuante. _Rationale:_ a Opção A ficou inviável (revisão anterior). Fecha a OQ-17.
+- 2026-12-19 — **Nota no `CLAUDE.md` reescrita para a Opção B:** a nota de "limitação conhecida" do Recommendation (imagem oficial congelada, risco de CVE) deixa de valer. O `CLAUDE.md` registra que a imagem do MinIO e a do cliente do serviço init são de terceiro (Chainguard: `cgr.dev/chainguard/minio` e `cgr.dev/chainguard/minio-client`), fixadas por digest no `compose.yaml`, e como atualizar o digest (`docker buildx imagetools inspect cgr.dev/chainguard/<imagem>:latest`, trocar o `@sha256:` no `compose.yaml`, subir o Compose e rodar a suíte). _Rationale:_ IC-2 — o Recommendation ainda justificava a Opção A; o `/plan-build` consome essa prosa ao pé da letra.
 
 ---
 
@@ -511,7 +513,7 @@ _Subprojects in scope:_
 | TD-11 | Backend | Cliente S3 | A — AWS SDK v3 | A |
 | TD-12 | Backend | Buckets e chaves | A — bucket único, `videos/<videoId>/...` | A |
 | TD-13 | Cross-layer | Endpoint de assinatura | A — `S3_ENDPOINT` interno + `S3_PUBLIC_ENDPOINT` | A |
-| TD-14 | Repo-wide | Imagem do MinIO e provisionamento | A — `minio/minio` com tag fixa + init `mc` | A |
+| TD-14 | Repo-wide | Imagem do MinIO e provisionamento | A — `minio/minio` com tag fixa + init `mc` | B |
 | TD-15 | Backend | Testes com infra real | A — serviços do Compose + isolamento por bucket/prefixo + processor in-process | A |
 
 **Dependências entre decisões:** TD-01 → TD-04, TD-08, TD-15 · TD-02 → TD-03, TD-04, TD-13 · TD-05 → TD-06, TD-15 · TD-06 → TD-07 · TD-09 → TD-10 · TD-11 → TD-13 · TD-13 → TD-10.

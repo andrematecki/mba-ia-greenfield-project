@@ -1,11 +1,11 @@
 ---
 kind: phase
 name: phase-03-videos
-status: dirty
-issue_count: 1
+status: clean
+issue_count: 0
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-19T16:36:11-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:34:58-03:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-19T17:10:43-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T17:09:35-03:00"
 issues:
   - id: AMB-1
     status: resolved
@@ -100,8 +100,9 @@ issues:
     summary: "TD-01 — imagem do serviço de fila (Redis 8 vs Valkey 8) não fixada"
     resolved_by: phase-03-videos/TD-01
   - id: OQ-17
-    status: open
+    status: resolved
     summary: "TD-14 — tag RELEASE.* do MinIO (e do init mc) não fixada"
+    resolved_by: phase-03-videos/TD-14
   - id: OQ-18
     status: resolved
     summary: "TD-11 — versões do AWS SDK v3 e ajuste de checksum p/ MinIO não confirmados"
@@ -122,6 +123,10 @@ issues:
     status: resolved
     summary: "Guia de testes herdado prescreve storage em filesystem local, contra TD-15"
     resolved_by: phase-03-videos/TD-15
+  - id: IC-2
+    status: resolved
+    summary: "Recommendation de TD-14 ainda defende a Opção A; Decision agora é B"
+    resolved_by: phase-03-videos/TD-14
 advisories: []
 ---
 
@@ -151,7 +156,7 @@ _None._
 
 ### Unresolved Open Questions
 
-- **OQ-17** — TD-14: "A tag exata é fixada no `plan-resolve`" (imagem `minio/minio` `RELEASE.*` e cliente `mc` do serviço init). Não há revisão registrada. Atualização do /plan-resolve (2026-12-19): nenhuma tag `minio/minio` nem `minio/mc` pode mais ser baixada (Docker Hub e quay.io); a Opção A ficou inviável e o fato foi registrado como revisão de TD-14. Resolution: substituir TD-14 pela Opção B (Chainguard `cgr.dev/chainguard/minio` + `minio-client`, com pin por digest) via `/decide`, depois /plan-context 03 → /plan-validate 03.
+_None._
 
 ### UI Coverage Gaps
 
@@ -182,8 +187,10 @@ _None._ _(UI Inventory com placeholder deferred — Check 7 não se aplica.)_
 - **OQ-15** _(resolved_by phase-03-videos/TD-15)_ — TD-15 pendente — Estratégia de Testes com Infra Real.
 - **AMB-6** _(resolved_by phase-03-videos/TD-03)_ — Lista exata de formatos aceitos e ponto de validação. Revisão de TD-03: MP4 (H.264 + AAC) e WebM (VP8/VP9 + Opus/Vorbis); rejeição síncrona no pré-cadastro pelo MIME/extensão declarados + confirmação por ffprobe no worker (`failed` + `failure_reason`).
 - **OQ-16** _(resolved_by phase-03-videos/TD-01)_ — Imagem do serviço de fila. Revisão de TD-01: `valkey/valkey:9.2-alpine` com `--maxmemory-policy noeviction`.
+- **OQ-17** _(resolved_by phase-03-videos/TD-14)_ — Imagem do MinIO e do init. A Opção A ficou inviável (nenhuma tag `minio/minio`/`minio/mc` pode ser baixada); TD-14 trocado para a Opção B via `/decide`: `cgr.dev/chainguard/minio@sha256:e4d7e793…` e `cgr.dev/chainguard/minio-client@sha256:539c8423…` (digests de `latest` em 2026-12-19), atualizados de forma deliberada.
 - **OQ-18** _(resolved_by phase-03-videos/TD-11)_ — Versões do AWS SDK v3 e checksum. Revisão de TD-11: `^3.1194.0` nos dois pacotes; `requestChecksumCalculation`/`responseChecksumValidation` = `WHEN_REQUIRED`.
 - **OQ-19** _(resolved_by phase-03-videos/TD-08)_ — Expiração de multipart incompleto no MinIO. Revisão de TD-08: padrão confirmado (24h, limpeza a cada 6h), mantido sem configuração.
 - **IC-1** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: testes rodam no container `nestjs-api`, onde URLs assinadas para `localhost:9000` não alcançam o MinIO. Revisão de TD-15: no ambiente de teste `S3_PUBLIC_ENDPOINT` = `S3_ENDPOINT` = `http://minio:9000`; os testes seguem as URLs pré-assinadas de verdade.
 - **AMB-7** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: o Jest (`setupFiles: dotenv/config`) carrega o `.env` do dev. Revisão de TD-15: setup próprio carrega `.env` + `.env.test` (override, versionado, só overrides de teste) e substitui `dotenv/config` no package.json e no jest-e2e.json.
 - **ICC-1** _(resolved_by phase-03-videos/TD-15)_ — Levantado pelo usuário no /plan-resolve: o guia de testes (`SKILL.md:70`, `artifacts/services.md:23,168`, `references/external-systems.md` §Object Storage) prescreve storage em filesystem local. Revisão de TD-15: a correção desses trechos para MinIO real é entregável do `plan-build`.
+- **IC-2** _(resolved_by phase-03-videos/TD-14)_ — Recommendation de TD-14 ainda defendia a Opção A (nota de imagem congelada no `CLAUDE.md`). Revisão de TD-14: o `CLAUDE.md` registra que as imagens do MinIO e do cliente do init são da Chainguard, fixadas por digest no `compose.yaml`, e como atualizar o digest.
