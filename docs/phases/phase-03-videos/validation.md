@@ -2,10 +2,10 @@
 kind: phase
 name: phase-03-videos
 status: dirty
-issue_count: 0
+issue_count: 5
 sources_mtime:
-  docs/phases/phase-03-videos/context.md: "2026-12-19T16:17:34-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T15:57:46-03:00"
+  docs/phases/phase-03-videos/context.md: "2026-12-19T16:36:11-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:34:58-03:00"
 issues:
   - id: AMB-1
     status: resolved
@@ -91,6 +91,21 @@ issues:
     status: resolved
     summary: "TD-15 pendente — Estratégia de Testes com Infra Real"
     resolved_by: phase-03-videos/TD-15
+  - id: AMB-6
+    status: open
+    summary: "Lista exata de formatos aceitos e ponto de validação (início vs worker) indefinidos"
+  - id: OQ-16
+    status: open
+    summary: "TD-01 — imagem do serviço de fila (Redis 8 vs Valkey 8) não fixada"
+  - id: OQ-17
+    status: open
+    summary: "TD-14 — tag RELEASE.* do MinIO (e do init mc) não fixada"
+  - id: OQ-18
+    status: open
+    summary: "TD-11 — versões do AWS SDK v3 e ajuste de checksum p/ MinIO não confirmados"
+  - id: OQ-19
+    status: open
+    summary: "TD-08 — expiração padrão de multipart incompleto no MinIO não confirmada"
 advisories: []
 ---
 
@@ -104,7 +119,7 @@ _None._
 
 ### Ambiguities
 
-_None._
+- **AMB-6** — A resolução de AMB-5 diz "aceitar apenas formatos que o navegador reproduz (ex.: MP4/H.264, WebM), validados via TD-03", mas (a) a lista é exemplificativa ("ex."), e (b) a recomendação de TD-03 em `## Decisions Detail` trata só de tamanho, tamanho de parte e TTL das URLs, sem citar formato. Um implementador precisaria perguntar: quais containers/codecs exatos são aceitos, e onde a regra é aplicada — no pré-cadastro (MIME/extensão declarados, rejeição síncrona), no worker (codec real via ffprobe → `failed` + `failure_reason` de TD-08), ou em ambos? Explicit choice: fixar a lista fechada (container + codec de vídeo/áudio) e o(s) ponto(s) de validação, registrando como revisão de TD-03 (ou de TD-08 para a parte do worker).
 
 ### Missing Decisions
 
@@ -120,7 +135,10 @@ _None._
 
 ### Unresolved Open Questions
 
-_None._
+- **OQ-16** — TD-01 decidiu BullMQ sobre "Redis-compatível", mas a recomendação deixa em aberto: "Entre Redis 8 e Valkey 8 [...] a imagem é fixada no `plan-resolve`". Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (escolher Redis 8 ou Valkey 8 e a tag exata da imagem, registrando como `**Revisions:**` em TD-01).
+- **OQ-17** — TD-14: "A tag exata é fixada no `plan-resolve`" (imagem `minio/minio` `RELEASE.*` e cliente `mc` do serviço init). Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (fixar as duas tags como revisão de TD-14).
+- **OQ-18** — TD-11: "As versões e o ajuste de checksum são confirmados via context7 no `plan-resolve`" (`@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`; comportamento padrão de checksums do SDK v3 recente frente ao MinIO fixado em TD-14). Resolution: resolve via /plan-resolve 03 (confirmar via context7 e registrar a configuração de checksum como revisão de TD-11; as versões entram em `library-refs.md`).
+- **OQ-19** — TD-08: "o MinIO expira uploads multipart parados por conta própria; o comportamento e o prazo padrão são confirmados via context7 no `plan-resolve`". Não há revisão registrada. Resolution: resolve via /plan-resolve 03 (confirmar o comportamento/prazo para a tag escolhida em OQ-17 e registrar como revisão de TD-08; se não houver expiração automática, decidir o tratamento em dev).
 
 ### UI Coverage Gaps
 
