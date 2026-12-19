@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-19T11:34:56-03:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T15:57:46-03:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-19T16:34:58-03:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-19T11:34:56-03:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-19T11:34:56-03:00"
   docs/phases/phase-02-auth/context.md: "2026-12-19T11:34:56-03:00"
@@ -44,21 +44,21 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries | Renders in |
 |-----|--------|-------|-------|--------|----------|-----------|------------|
-| phase-03-videos/TD-01 | phase | Backend | Tecnologia da Fila de Processamento | pending | — | — | — |
-| phase-03-videos/TD-02 | phase | Cross-layer | Estratégia de Upload de Arquivos de até 10GB | pending | — | — | — |
-| phase-03-videos/TD-03 | phase | Cross-layer | Limites e Políticas do Upload (tamanho, partes, expiração…) | pending | — | — | — |
-| phase-03-videos/TD-04 | phase | Backend | Gatilho de Fim de Upload e Publicação do Job (DB ↔ fila) | pending | — | — | — |
-| phase-03-videos/TD-05 | phase | Repo-wide | Forma de Execução do Worker de Vídeo | pending | — | — | — |
-| phase-03-videos/TD-06 | phase | Backend | Invocação do FFmpeg/ffprobe e Acesso ao Arquivo de Origem | pending | — | — | — |
-| phase-03-videos/TD-07 | phase | Backend | Política de Seleção do Frame da Thumbnail | pending | — | — | — |
-| phase-03-videos/TD-08 | phase | Backend | Ciclo de Status do Vídeo e Tratamento de Falhas | pending | — | — | — |
-| phase-03-videos/TD-09 | phase | Cross-layer | Estratégia de Identificador da URL Única | pending | — | — | — |
-| phase-03-videos/TD-10 | phase | Cross-layer | Entrega de Streaming e Download | pending | — | — | — |
-| phase-03-videos/TD-11 | phase | Backend | Cliente S3 no Node | pending | — | — | — |
-| phase-03-videos/TD-12 | phase | Backend | Organização de Buckets e Chaves no Object Storage | pending | — | — | — |
-| phase-03-videos/TD-13 | phase | Cross-layer | Endpoint Público vs Interno para Assinatura de URLs Pré-ass… | pending | — | — | — |
-| phase-03-videos/TD-14 | phase | Repo-wide | Imagem do MinIO e Provisionamento do Bucket no Compose | pending | — | — | — |
-| phase-03-videos/TD-15 | phase | Backend | Estratégia de Testes com Infra Real (storage, fila, worker) | pending | — | — | — |
+| phase-03-videos/TD-01 | phase | Backend | Tecnologia da Fila de Processamento | decided | A (BullMQ + Redis-compatível via @nestjs/bullmq) | @nestjs/bullmq, bullmq | — |
+| phase-03-videos/TD-02 | phase | Cross-layer | Estratégia de Upload de Arquivos de até 10GB | decided | A (S3 Multipart Upload com URLs pré-assinadas por parte) | — | — |
+| phase-03-videos/TD-03 | phase | Cross-layer | Limites e Políticas do Upload (tamanho, partes, expiração…) | decided | A (Tamanho de parte fixo do servidor + validação declarada e verificada) | — | — |
+| phase-03-videos/TD-04 | phase | Backend | Gatilho de Fim de Upload e Publicação do Job (DB ↔ fila) | decided | A (Endpoint explícito de conclusão + enqueue após commit com jobId determinístico) | — | — |
+| phase-03-videos/TD-05 | phase | Repo-wide | Forma de Execução do Worker de Vídeo | decided | A (Mesmo codebase nestjs-project/, segundo entrypoint, container video-worker) | — | — |
+| phase-03-videos/TD-06 | phase | Backend | Invocação do FFmpeg/ffprobe e Acesso ao Arquivo de Origem | decided | A (ffprobe/ffmpeg via child_process.spawn lendo de URL pré-assinada) | — | — |
+| phase-03-videos/TD-07 | phase | Backend | Política de Seleção do Frame da Thumbnail | decided | B (Filtro thumbnail do FFmpeg a partir de offset) | — | — |
+| phase-03-videos/TD-08 | phase | Backend | Ciclo de Status do Vídeo e Tratamento de Falhas | decided | A (status de processamento draft → processing → ready \| failed + failure_reason) | — | — |
+| phase-03-videos/TD-09 | phase | Cross-layer | Estratégia de Identificador da URL Única | decided | B (Código público curto aleatório base64url de 11 chars, UNIQUE) | — | — |
+| phase-03-videos/TD-10 | phase | Cross-layer | Entrega de Streaming e Download | decided | A (302 para URL GET pré-assinada de curta duração) | — | — |
+| phase-03-videos/TD-11 | phase | Backend | Cliente S3 no Node | decided | A (AWS SDK v3) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner | — |
+| phase-03-videos/TD-12 | phase | Backend | Organização de Buckets e Chaves no Object Storage | decided | A (Um bucket, prefixo por vídeo com a PK interna) | — | — |
+| phase-03-videos/TD-13 | phase | Cross-layer | Endpoint Público vs Interno para Assinatura de URLs Pré-ass… | decided | A (S3_ENDPOINT interno + S3_PUBLIC_ENDPOINT) | — | — |
+| phase-03-videos/TD-14 | phase | Repo-wide | Imagem do MinIO e Provisionamento do Bucket no Compose | decided | A (minio/minio com tag RELEASE.* fixa + serviço init mc) | — | — |
+| phase-03-videos/TD-15 | phase | Backend | Estratégia de Testes com Infra Real (storage, fila, worker) | decided | A (Serviços do Compose + isolamento lógico + processor in-process nos testes) | — | — |
 
 _Source files:_
 
@@ -80,7 +80,82 @@ _Source files:_
 
 ## Decisions Detail
 
-_No decided TDs yet._
+### phase-03-videos/TD-01
+
+**Recommendation:** É a única opção com integração oficial no NestJS 11 e que já é o padrão prescrito pela skill do projeto. Cobre retry, deduplicação e eventos de falha sem código de infraestrutura próprio, e entrega um serviço de fila distinto no Compose. A perda de atomicidade com o Postgres, que é a vantagem real do pg-boss, é resolvida de forma barata em TD-04 com `jobId` determinístico. Entre Redis 8 e Valkey 8, ambos são compatíveis com o BullMQ; a imagem é fixada no `plan-resolve`.
+**Libraries:** `@nestjs/bullmq`, `bullmq`
+
+### phase-03-videos/TD-02
+
+**Recommendation:** É a única opção em que a API não toca nos bytes, o que atende de forma direta o critério "sem segurar a API durante o envio". O protocolo é o mesmo do S3 real que substitui o MinIO em produção, e a retomada exigida pelo project-plan vem de `ListParts`, sem servidor de estado adicional. O custo de orquestração no cliente fica para a fase de UI, e o Uppy (plugin `AwsS3`) já implementa esse lado se a Fase 04/05 quiser.
+**Libraries:** —
+
+### phase-03-videos/TD-03
+
+**Recommendation:** Um único valor de parte controlado pelo servidor simplifica o contrato e os testes. A dupla checagem (declarado no início, `HeadObject` no fim) fecha o limite de 10GB sem depender do cliente. Os valores exatos (`UPLOAD_MAX_BYTES`, `UPLOAD_PART_SIZE_BYTES`, `UPLOAD_URL_TTL_SECONDS`) ficam em env com validação Joi.
+**Libraries:** —
+
+### phase-03-videos/TD-04
+
+**Recommendation:** Mantém o fluxo síncrono, portável e testável, e o `jobId = videoId` do BullMQ torna o reenvio idempotente. O risco residual (crash entre commit e enqueue) é estreito e recuperável chamando o endpoint de novo. O outbox (B) é a evolução natural se surgirem mais eventos de domínio nas próximas fases, mas é desproporcional para o primeiro job. A opção C é descartada pela divergência MinIO ↔ S3.
+**Libraries:** —
+
+### phase-03-videos/TD-05
+
+**Recommendation:** Atende o C4 com container dedicado e mantém um único codebase e uma única DoD, evitando a decisão de monorepo (`packages/*`) que a Opção B forçaria. O isolamento de CPU vem do container separado, não de um repositório separado.
+**Libraries:** —
+
+### phase-03-videos/TD-06
+
+**Recommendation:** A fase só exige metadados e um frame, sem transcodificar, e ler por Range evita mover 10GB por job. `spawn` sem shell com argumentos fixos é suficiente, seguro e dispensa uma lib sem manutenção. Se uma fase futura exigir transcodificação (HLS/DASH), a Opção B vira o caminho natural.
+**Libraries:** —
+
+### phase-03-videos/TD-07
+
+**Recommendation:** Custo marginal pequeno sobre A e qualidade visivelmente melhor, e o resultado continua reprodutível para testes. Formato JPEG com largura de 1280 px e aspecto preservado. Os valores (offset, N) ficam como constantes do worker.
+**Libraries:** —
+
+### phase-03-videos/TD-08
+
+**Recommendation:** com o enum nomeado como status de **processamento** (não de publicação) para que a Fase 04 adicione visibilidade em coluna própria. Também na recomendação: falha final grava `failed` + `failure_reason` e mantém o original no storage, permitindo reprocessamento futuro. Reprocessamento manual fica fora do escopo. **Upload abandonado** (o cliente desiste antes de chamar o endpoint de conclusão de TD-04) deixa dois resíduos, tratados assim:
+- **Partes órfãs no storage** (multipart iniciado e nunca completado): não viram objeto visível, mas ocupam espaço (e no AWS S3 são cobradas). Em dev/teste, o MinIO expira uploads multipart parados por conta própria; o comportamento e o prazo padrão são confirmados via context7 no `plan-resolve`. **Em produção (AWS S3) isso não é automático:** o bucket precisa de uma regra de lifecycle `AbortIncompleteMultipartUpload` (ex.: após 1 dia). Essa diferença dev ↔ prod é registrada como requisito de deploy, sem código nesta fase.
+- **Vídeo preso em `draft` no banco**: sem limpeza nesta fase; registrado como dívida conhecida para uma fase futura (ex.: job periódico que aborta o multipart e descarta rascunhos antigos).
+**Libraries:** —
+
+### phase-03-videos/TD-09
+
+**Recommendation:** Atende "curta" e "nunca conflite" com garantia no banco (índice único), mantém a PK interna desacoplada da URL pública e não adiciona dependência. Gerar o código no pré-cadastro (TD-02) deixa a URL conhecida desde o início do upload.
+**Libraries:** —
+
+### phase-03-videos/TD-10
+
+**Recommendation:** Entrega streaming com Range/206 e download pelo próprio storage, segue o C4 e não onera a API, além de manter o bucket privado, o que preserva espaço para a visibilidade da Fase 04. HLS/DASH (bitrate adaptativo) não está nas capabilities da fase e fica fora.
+**Libraries:** —
+
+### phase-03-videos/TD-11
+
+**Recommendation:** É o cliente do ambiente-alvo de produção, cobre todas as operações exigidas por TD-02, TD-04, TD-06 e TD-10, e não depende do futuro incerto do ecossistema MinIO community. As versões e o ajuste de checksum são confirmados via context7 no `plan-resolve`.
+**Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
+
+### phase-03-videos/TD-12
+
+**Recommendation:** É a forma mais simples que atende a fase, mantém o bucket privado (coerente com TD-10) e deixa a porta aberta para lifecycle por prefixo quando houver necessidade de custo. As chaves gravadas no banco são relativas ao bucket, não URLs.
+**Libraries:** —
+
+### phase-03-videos/TD-13
+
+**Recommendation:** É a única que funciona com `docker compose up` sem configuração manual no host e que mantém a mesma forma em produção. As chaves `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` (mais `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`) formam o contrato canônico de env entre Joi, `.env.example` e `compose.yaml`.
+**Libraries:** —
+
+### phase-03-videos/TD-14
+
+**Recommendation:** (imagem oficial com tag `RELEASE.*` fixa + init `mc`). É uma escolha deliberada para **dev/teste local**, onde o risco de CVE é baixo e a reprodutibilidade importa mais, e isso deve ficar registrado no `CLAUDE.md` como limitação conhecida. A troca para uma imagem mantida (Opção B) fica isolada no `compose.yaml`, e em produção o alvo é o S3. A tag exata é fixada no `plan-resolve`.
+**Libraries:** —
+
+### phase-03-videos/TD-15
+
+**Recommendation:** É a evolução direta do padrão já adotado para o Postgres (serviços do Compose, banco compartilhado, `--runInBand`) e cumpre "infra real" sem Docker-in-Docker. O isolamento por bucket e prefixo de fila próprios resolve o risco do worker de dev consumir jobs de teste. O `plan-build` deve incluir a atualização de `external-systems.md` (storage real em vez de filesystem local) como entregável.
+**Libraries:** —
 
 ## Inherited Decisions Detail
 

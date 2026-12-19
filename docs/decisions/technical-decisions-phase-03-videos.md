@@ -1,7 +1,7 @@
 ---
 scope_type: phase
 related_phases: [3]
-status: pending
+status: decided
 date: 2026-12-19
 scope_description: "Fase 03 — upload de vídeos de até 10GB direto ao object storage (S3/MinIO), pré-cadastro como rascunho, fila de processamento + worker FFmpeg (metadados e thumbnail), ciclo de status, URL única, streaming e download — tudo subindo no Docker Compose e testável contra infra real."
 ---
@@ -51,7 +51,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (BullMQ + Redis-compatível)**. É a única opção com integração oficial no NestJS 11 e que já é o padrão prescrito pela skill do projeto. Cobre retry, deduplicação e eventos de falha sem código de infraestrutura próprio, e entrega um serviço de fila distinto no Compose. A perda de atomicidade com o Postgres, que é a vantagem real do pg-boss, é resolvida de forma barata em TD-04 com `jobId` determinístico. Entre Redis 8 e Valkey 8, ambos são compatíveis com o BullMQ; a imagem é fixada no `plan-resolve`.
 
-**Decision:** _[pending]_
+**Decision:** A (BullMQ + Redis-compatível via @nestjs/bullmq)
+**Libraries:** `@nestjs/bullmq`, `bullmq`
 
 ---
 
@@ -77,7 +78,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (S3 Multipart + presigned parts)**. É a única opção em que a API não toca nos bytes, o que atende de forma direta o critério "sem segurar a API durante o envio". O protocolo é o mesmo do S3 real que substitui o MinIO em produção, e a retomada exigida pelo project-plan vem de `ListParts`, sem servidor de estado adicional. O custo de orquestração no cliente fica para a fase de UI, e o Uppy (plugin `AwsS3`) já implementa esse lado se a Fase 04/05 quiser.
 
-**Decision:** _[pending]_
+**Decision:** A (S3 Multipart Upload com URLs pré-assinadas por parte)
 
 ---
 
@@ -103,7 +104,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. Um único valor de parte controlado pelo servidor simplifica o contrato e os testes. A dupla checagem (declarado no início, `HeadObject` no fim) fecha o limite de 10GB sem depender do cliente. Os valores exatos (`UPLOAD_MAX_BYTES`, `UPLOAD_PART_SIZE_BYTES`, `UPLOAD_URL_TTL_SECONDS`) ficam em env com validação Joi.
 
-**Decision:** _[pending]_
+**Decision:** A (Tamanho de parte fixo do servidor + validação declarada e verificada)
 
 ---
 
@@ -134,7 +135,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. Mantém o fluxo síncrono, portável e testável, e o `jobId = videoId` do BullMQ torna o reenvio idempotente. O risco residual (crash entre commit e enqueue) é estreito e recuperável chamando o endpoint de novo. O outbox (B) é a evolução natural se surgirem mais eventos de domínio nas próximas fases, mas é desproporcional para o primeiro job. A opção C é descartada pela divergência MinIO ↔ S3.
 
-**Decision:** _[pending]_
+**Decision:** A (Endpoint explícito de conclusão + enqueue após commit com jobId determinístico)
 
 ---
 
@@ -165,7 +166,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. Atende o C4 com container dedicado e mantém um único codebase e uma única DoD, evitando a decisão de monorepo (`packages/*`) que a Opção B forçaria. O isolamento de CPU vem do container separado, não de um repositório separado.
 
-**Decision:** _[pending]_
+**Decision:** A (Mesmo codebase nestjs-project/, segundo entrypoint, container video-worker)
 
 ---
 
@@ -196,7 +197,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. A fase só exige metadados e um frame, sem transcodificar, e ler por Range evita mover 10GB por job. `spawn` sem shell com argumentos fixos é suficiente, seguro e dispensa uma lib sem manutenção. Se uma fase futura exigir transcodificação (HLS/DASH), a Opção B vira o caminho natural.
 
-**Decision:** _[pending]_
+**Decision:** A (ffprobe/ffmpeg via child_process.spawn lendo de URL pré-assinada)
 
 ---
 
@@ -222,7 +223,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option B**. Custo marginal pequeno sobre A e qualidade visivelmente melhor, e o resultado continua reprodutível para testes. Formato JPEG com largura de 1280 px e aspecto preservado. Os valores (offset, N) ficam como constantes do worker.
 
-**Decision:** _[pending]_
+**Decision:** B (Filtro thumbnail do FFmpeg a partir de offset)
 
 ---
 
@@ -255,7 +256,7 @@ _Subprojects in scope:_
 - **Partes órfãs no storage** (multipart iniciado e nunca completado): não viram objeto visível, mas ocupam espaço (e no AWS S3 são cobradas). Em dev/teste, o MinIO expira uploads multipart parados por conta própria; o comportamento e o prazo padrão são confirmados via context7 no `plan-resolve`. **Em produção (AWS S3) isso não é automático:** o bucket precisa de uma regra de lifecycle `AbortIncompleteMultipartUpload` (ex.: após 1 dia). Essa diferença dev ↔ prod é registrada como requisito de deploy, sem código nesta fase.
 - **Vídeo preso em `draft` no banco**: sem limpeza nesta fase; registrado como dívida conhecida para uma fase futura (ex.: job periódico que aborta o multipart e descarta rascunhos antigos).
 
-**Decision:** _[pending]_
+**Decision:** A (status de processamento draft → processing → ready | failed + failure_reason)
 
 ---
 
@@ -286,7 +287,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option B**. Atende "curta" e "nunca conflite" com garantia no banco (índice único), mantém a PK interna desacoplada da URL pública e não adiciona dependência. Gerar o código no pré-cadastro (TD-02) deixa a URL conhecida desde o início do upload.
 
-**Decision:** _[pending]_
+**Decision:** B (Código público curto aleatório base64url de 11 chars, UNIQUE)
 
 ---
 
@@ -317,7 +318,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. Entrega streaming com Range/206 e download pelo próprio storage, segue o C4 e não onera a API, além de manter o bucket privado, o que preserva espaço para a visibilidade da Fase 04. HLS/DASH (bitrate adaptativo) não está nas capabilities da fase e fica fora.
 
-**Decision:** _[pending]_
+**Decision:** A (302 para URL GET pré-assinada de curta duração)
 
 ---
 
@@ -343,7 +344,8 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A (AWS SDK v3)**. É o cliente do ambiente-alvo de produção, cobre todas as operações exigidas por TD-02, TD-04, TD-06 e TD-10, e não depende do futuro incerto do ecossistema MinIO community. As versões e o ajuste de checksum são confirmados via context7 no `plan-resolve`.
 
-**Decision:** _[pending]_
+**Decision:** A (AWS SDK v3)
+**Libraries:** `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner`
 
 ---
 
@@ -374,7 +376,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. É a forma mais simples que atende a fase, mantém o bucket privado (coerente com TD-10) e deixa a porta aberta para lifecycle por prefixo quando houver necessidade de custo. As chaves gravadas no banco são relativas ao bucket, não URLs.
 
-**Decision:** _[pending]_
+**Decision:** A (Um bucket, prefixo por vídeo com a PK interna)
 
 ---
 
@@ -400,7 +402,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. É a única que funciona com `docker compose up` sem configuração manual no host e que mantém a mesma forma em produção. As chaves `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` (mais `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`, `S3_FORCE_PATH_STYLE`) formam o contrato canônico de env entre Joi, `.env.example` e `compose.yaml`.
 
-**Decision:** _[pending]_
+**Decision:** A (S3_ENDPOINT interno + S3_PUBLIC_ENDPOINT)
 
 ---
 
@@ -431,7 +433,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A** (imagem oficial com tag `RELEASE.*` fixa + init `mc`). É uma escolha deliberada para **dev/teste local**, onde o risco de CVE é baixo e a reprodutibilidade importa mais, e isso deve ficar registrado no `CLAUDE.md` como limitação conhecida. A troca para uma imagem mantida (Opção B) fica isolada no `compose.yaml`, e em produção o alvo é o S3. A tag exata é fixada no `plan-resolve`.
 
-**Decision:** _[pending]_
+**Decision:** A (minio/minio com tag RELEASE.* fixa + serviço init mc)
 
 ---
 
@@ -462,7 +464,7 @@ _Subprojects in scope:_
 
 **Recommendation:** **Option A**. É a evolução direta do padrão já adotado para o Postgres (serviços do Compose, banco compartilhado, `--runInBand`) e cumpre "infra real" sem Docker-in-Docker. O isolamento por bucket e prefixo de fila próprios resolve o risco do worker de dev consumir jobs de teste. O `plan-build` deve incluir a atualização de `external-systems.md` (storage real em vez de filesystem local) como entregável.
 
-**Decision:** _[pending]_
+**Decision:** A (Serviços do Compose + isolamento lógico + processor in-process nos testes)
 
 ---
 
@@ -470,21 +472,21 @@ _Subprojects in scope:_
 
 | ID | Scope | Decision | Recommendation | Choice |
 |----|-------|----------|---------------|--------|
-| TD-01 | Backend | Tecnologia da fila | A — BullMQ + Redis-compatível (`@nestjs/bullmq`) | _[pending]_ |
-| TD-02 | Cross-layer | Estratégia de upload 10GB | A — S3 Multipart + URLs pré-assinadas por parte | _[pending]_ |
-| TD-03 | Cross-layer | Limites e políticas do upload | A — parte fixa do servidor + validação declarada e `HeadObject` | _[pending]_ |
-| TD-04 | Backend | Gatilho de fim de upload / consistência DB ↔ fila | A — endpoint `complete` idempotente + `jobId = videoId` | _[pending]_ |
-| TD-05 | Repo-wide | Execução do worker | A — mesmo codebase, entrypoint próprio, container `video-worker` | _[pending]_ |
-| TD-06 | Backend | Invocação FFmpeg e acesso ao original | A — `spawn` de ffprobe/ffmpeg via URL pré-assinada (Range) | _[pending]_ |
-| TD-07 | Backend | Seleção do frame da thumbnail | B — filtro `thumbnail` a partir de offset de 10% | _[pending]_ |
-| TD-08 | Backend | Ciclo de status e falhas | A — `draft → processing → ready \| failed` + retry BullMQ | _[pending]_ |
-| TD-09 | Cross-layer | Identificador da URL única | B — código curto base64url de 11 chars, `UNIQUE` + retry | _[pending]_ |
-| TD-10 | Cross-layer | Streaming e download | A — 302 para URL GET pré-assinada (Range/206 no storage) | _[pending]_ |
-| TD-11 | Backend | Cliente S3 | A — AWS SDK v3 | _[pending]_ |
-| TD-12 | Backend | Buckets e chaves | A — bucket único, `videos/<videoId>/...` | _[pending]_ |
-| TD-13 | Cross-layer | Endpoint de assinatura | A — `S3_ENDPOINT` interno + `S3_PUBLIC_ENDPOINT` | _[pending]_ |
-| TD-14 | Repo-wide | Imagem do MinIO e provisionamento | A — `minio/minio` com tag fixa + init `mc` | _[pending]_ |
-| TD-15 | Backend | Testes com infra real | A — serviços do Compose + isolamento por bucket/prefixo + processor in-process | _[pending]_ |
+| TD-01 | Backend | Tecnologia da fila | A — BullMQ + Redis-compatível (`@nestjs/bullmq`) | A |
+| TD-02 | Cross-layer | Estratégia de upload 10GB | A — S3 Multipart + URLs pré-assinadas por parte | A |
+| TD-03 | Cross-layer | Limites e políticas do upload | A — parte fixa do servidor + validação declarada e `HeadObject` | A |
+| TD-04 | Backend | Gatilho de fim de upload / consistência DB ↔ fila | A — endpoint `complete` idempotente + `jobId = videoId` | A |
+| TD-05 | Repo-wide | Execução do worker | A — mesmo codebase, entrypoint próprio, container `video-worker` | A |
+| TD-06 | Backend | Invocação FFmpeg e acesso ao original | A — `spawn` de ffprobe/ffmpeg via URL pré-assinada (Range) | A |
+| TD-07 | Backend | Seleção do frame da thumbnail | B — filtro `thumbnail` a partir de offset de 10% | B |
+| TD-08 | Backend | Ciclo de status e falhas | A — `draft → processing → ready \| failed` + retry BullMQ | A |
+| TD-09 | Cross-layer | Identificador da URL única | B — código curto base64url de 11 chars, `UNIQUE` + retry | B |
+| TD-10 | Cross-layer | Streaming e download | A — 302 para URL GET pré-assinada (Range/206 no storage) | A |
+| TD-11 | Backend | Cliente S3 | A — AWS SDK v3 | A |
+| TD-12 | Backend | Buckets e chaves | A — bucket único, `videos/<videoId>/...` | A |
+| TD-13 | Cross-layer | Endpoint de assinatura | A — `S3_ENDPOINT` interno + `S3_PUBLIC_ENDPOINT` | A |
+| TD-14 | Repo-wide | Imagem do MinIO e provisionamento | A — `minio/minio` com tag fixa + init `mc` | A |
+| TD-15 | Backend | Testes com infra real | A — serviços do Compose + isolamento por bucket/prefixo + processor in-process | A |
 
 **Dependências entre decisões:** TD-01 → TD-04, TD-08, TD-15 · TD-02 → TD-03, TD-04, TD-13 · TD-05 → TD-06, TD-15 · TD-06 → TD-07 · TD-09 → TD-10 · TD-11 → TD-13 · TD-13 → TD-10.
 
