@@ -151,6 +151,8 @@ Estado do upload para retomada (per phase-03-videos/TD-02 — retomada via `List
 
 Conclusão explícita do upload + enqueue do job após o commit, com `jobId` determinístico (per phase-03-videos/TD-04). Idempotente enquanto `processing_status = processing` (reenvio reenfileira com o mesmo `jobId`).
 
+**Recuperação de conclusão interrompida** (per phase-03-videos/TD-04 — "repetir reconcilia o estado"): se o processo cair depois do `CompleteMultipartUpload` e antes do commit `draft → processing`, o vídeo fica em `draft` com o multipart já encerrado no storage. No reenvio, o storage responde `NoSuchUpload` (404 — "the multipart upload might have been aborted or completed", AWS `CompleteMultipartUpload`). Nesse caso a API **não** responde `UPLOAD_INCOMPLETE` direto: faz `HeadObject` em `storage_key`; se o objeto existe, trata o upload como concluído e segue o fluxo normal (conferência de tamanho, transição para `processing`, enqueue). Só sem objeto o erro vira 422 `UPLOAD_INCOMPLETE`.
+
 **Request headers:**
 - Authorization: Bearer {access_token}
 - Content-Type: application/json
@@ -255,7 +257,7 @@ Envelope herdado: `{ statusCode, error, message }` via `DomainExceptionFilter` (
 | VIDEO_NOT_FOUND | 404 | `code` inexistente ou com formato inválido; nas rotas públicas, também vídeo com `processing_status ≠ ready` |
 | VIDEO_ACCESS_DENIED | 403 | Rota de dono acessada por usuário cujo canal não é o do vídeo (AMB-4, AMB-3) |
 | UPLOAD_ALREADY_COMPLETED | 409 | Conclusão chamada com `processing_status` ∈ {`ready`, `failed`} (per phase-03-videos/TD-04, TD-08) |
-| UPLOAD_INCOMPLETE | 422 | `CompleteMultipartUpload` rejeitado pelo storage (parte ausente, `ETag` inválido, parte pequena) (per phase-03-videos/TD-02) |
+| UPLOAD_INCOMPLETE | 422 | `CompleteMultipartUpload` rejeitado pelo storage (parte ausente, `ETag` inválido, parte pequena), ou `NoSuchUpload` sem objeto final no storage (per phase-03-videos/TD-02, TD-04) |
 | UPLOAD_SIZE_MISMATCH | 422 | `HeadObject` do objeto montado difere do `size_bytes` declarado (per phase-03-videos/TD-03) |
 | UPLOAD_NOT_COMPLETED | 409 | Download com `processing_status = draft` |
 | VALIDATION_ERROR | 400 | Herdado — body/params falham a validação do `ValidationPipe` |
@@ -291,7 +293,7 @@ Envelope herdado: `{ statusCode, error, message }` via `DomainExceptionFilter` (
 5. Persiste `duration_seconds`, `width`, `height`, `video_codec`, `audio_codec`, `thumbnail_key` e `processing_status = ready` em uma única atualização.
 
 **Job options:** `jobId: videoId`, `attempts: 3`, `backoff: { type: 'exponential', delay: 1000 }`, `removeOnComplete: true`, `removeOnFail: false` (jobs removidos deixam de contar como duplicados — a guarda de status do passo 1 cobre o reenfileiramento após remoção).
-**Falhas:** erros de validação de conteúdo (passo 3, `PROBE_FAILED` sem stream de vídeo, `THUMBNAIL_FAILED`) são não-retentáveis — gravam `failed` + `failure_reason` direto. Erros transitórios são retentados; na falha final (evento `failed` com tentativas esgotadas, `@OnWorkerEvent('failed')`), grava `failed` + `PROCESSING_ERROR`. O original permanece no storage em todos os casos (per phase-03-videos/TD-08).
+**Falhas:** erros de validação de conteúdo (passo 3, `PROBE_FAILED` sem stream de vídeo, `THUMBNAIL_FAILED`) são não-retentáveis: o processor grava `failed` + `failure_reason` específico e em seguida lança `UnrecoverableError` (de `bullmq`), que move o job para o conjunto de falhos sem novas tentativas, ignorando `attempts` (BullMQ docs, "Stop retrying jobs"). Lançar qualquer outro erro dispara retry. Erros transitórios lançam erro comum e são retentados; na falha final (`@OnWorkerEvent('failed')` com tentativas esgotadas), grava `failed` + `PROCESSING_ERROR` **somente se o vídeo ainda estiver em `processing`** — guarda que impede sobrescrever o `failure_reason` específico já gravado, qualquer que seja o comportamento do evento `failed` para `UnrecoverableError`. O original permanece no storage em todos os casos (per phase-03-videos/TD-08).
 **Delivery semantics:** at-least-once (per phase-03-videos/TD-01, TD-04) — idempotência garantida por `jobId` determinístico + guarda de `processing_status`.
 
 ---
