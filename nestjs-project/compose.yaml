@@ -1,6 +1,6 @@
 services:
   nestjs-api:
-    build: 
+    build:
       context: .
       dockerfile: Dockerfile.dev
     ports:
@@ -12,6 +12,10 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
 
   db:
     image: postgres:17
@@ -33,4 +37,56 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  # Fila do BullMQ — exige maxmemory-policy noeviction.
+  valkey:
+    image: valkey/valkey:9.2-alpine
+    command: ["valkey-server", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
+  # Object storage S3-compatível. Imagem de terceiro (Chainguard) fixada por digest —
+  # procedimento de atualização em CLAUDE.md.
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:e4d7e793dd1057d6b5c1157100022f00b3f78ca562aded06e88a6c32f75cb9a6
+    command: ["server", "/data", "--console-address", ":9001"]
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      - MINIO_ROOT_USER=streamtube
+      - MINIO_ROOT_PASSWORD=streamtube-secret
+      # CORS no MinIO é global (não há CORS por bucket); o servidor já expõe ETag
+      # em Access-Control-Expose-Headers. Aqui só restringimos a origem ao frontend.
+      - MINIO_API_CORS_ALLOW_ORIGIN=http://localhost:3001
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      # A imagem Chainguard não traz curl nem grep; usa só o bash embutido para chamar /minio/health/live.
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /minio/health/live HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && read -r _ status _ <&3 && [ \"$$status\" = 200 ]"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot: provisiona os buckets de dev e de teste (privados, idempotente).
+  # A imagem não tem shell, então o alias vem de MC_HOST_<alias> (equivalente a `mc alias set`).
+  minio-init:
+    image: cgr.dev/chainguard/minio-client@sha256:539c8423e32b186cacfb5d02730337a8ad1aa1b2af32db23bbbc5b68d4692a78
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      - MC_HOST_local=http://streamtube:streamtube-secret@minio:9000
+    command: ["mb", "--ignore-existing", "local/streamtube", "local/streamtube-test"]
+    restart: "no"
+
+volumes:
+  minio-data:

@@ -13,6 +13,9 @@ docker compose ps   # all services must show status "running"
 Then verify each infrastructure service is actually ready to accept connections — not just running:
 
 - **PostgreSQL:** `docker compose exec db pg_isready -U streamtube` — expect `accepting connections`
+- **Valkey:** `docker compose exec valkey valkey-cli ping` — expect `PONG`
+- **MinIO:** `docker compose ps minio` — expect status `healthy` (healthcheck hits `/minio/health/live`)
+- **minio-init:** `docker compose ps -a minio-init` — expect `Exited (0)` (buckets provisioned)
 
 Only start the NestJS dev server (`npm run start:dev`) when the user **explicitly** asks to run the application — never as part of "start the environment".
 
@@ -34,6 +37,19 @@ docker compose exec nestjs-api npm run start:dev
 Services:
 - `nestjs-api` — NestJS API, port `3000`
 - `db` — PostgreSQL 17, port `5432`, database `streamtube`, user/password `streamtube`
+- `mailpit` — SMTP capture, ports `1025` (SMTP) / `8025` (UI)
+- `valkey` — Valkey 9.2 (BullMQ queue backend), port `6379`, started with `--maxmemory-policy noeviction` (required by BullMQ)
+- `minio` — S3-compatible object storage, ports `9000` (API) / `9001` (console), root user/password `streamtube` / `streamtube-secret`; CORS is server-wide (MinIO has no per-bucket CORS), restricted to the frontend origin via `MINIO_API_CORS_ALLOW_ORIGIN`, and the server already exposes `ETag`
+- `minio-init` — one-shot that creates the private buckets `streamtube` (dev) and `streamtube-test` (tests) idempotently, then exits `0`; `nestjs-api` waits for it
+
+### Third-party images pinned by digest
+
+The `minio` and `minio-init` images are third-party (Chainguard: `cgr.dev/chainguard/minio`, `cgr.dev/chainguard/minio-client`) and are pinned by `@sha256:` digest in `compose.yaml` — never by a floating tag. To update them:
+
+1. `docker buildx imagetools inspect cgr.dev/chainguard/<image>:latest` — copy the new digest
+2. Replace the `@sha256:` value in `compose.yaml`
+3. `docker compose up -d` and confirm the readiness checks above
+4. Run the full test suite
 
 All verification and teardown commands run on the **host machine**:
 
