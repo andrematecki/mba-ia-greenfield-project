@@ -148,7 +148,7 @@ Entregar o serviço de armazenamento de arquivos (vídeos e thumbnails) e o serv
 ### SI-03.5 — Endpoint POST /videos (pré-cadastro + início do multipart)
 
 **Route:** POST /videos
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-create.plan.md`
 **Authorization:** Authenticated (per `### Authorization Matrix`)
 
 **Description:** Pré-cadastra o vídeo como rascunho no canal do usuário, inicia o multipart no storage e devolve as URLs pré-assinadas das partes — a API nunca recebe os bytes do vídeo.
@@ -186,7 +186,7 @@ Entregar o serviço de armazenamento de arquivos (vídeos e thumbnails) e o serv
 ### SI-03.6 — Endpoint GET /videos/:code/upload (estado para retomada)
 
 **Route:** GET /videos/:code/upload
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-upload-state.plan.md`
 **Authorization:** Owner (per `### Authorization Matrix`)
 
 **Description:** Permite ao dono retomar um upload interrompido: devolve as partes já recebidas pelo storage (`ListParts`) e URLs novas só para as que faltam, sem servidor de estado adicional.
@@ -252,7 +252,7 @@ _Auto-split rationale: original SI would have 8 Technical actions; split per "in
 _Auto-split rationale: original SI would have 8 Technical actions; split per "infrastructure vs behavior"._
 
 **Route:** POST /videos/:code/upload/complete
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-upload-complete.plan.md`
 **Authorization:** Owner (per `### Authorization Matrix`)
 
 **Description:** Conclui o multipart, confere o tamanho real, move o vídeo para `processing` e publica o job após o commit com `jobId` determinístico — idempotente e capaz de reconciliar uma conclusão interrompida.
@@ -391,7 +391,7 @@ _Auto-split rationale: original SI would have 12 Technical actions; split per "a
 ### SI-03.9 — Endpoint GET /videos/:code (URL única pública)
 
 **Route:** GET /videos/:code
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-public.plan.md`
 **Authorization:** Anonymous (`@Public()`), só vídeos `ready` (per `### Authorization Matrix`)
 
 **Description:** Expõe a representação pública de um vídeo processado pelo seu código único, com a thumbnail por URL pré-assinada de curta duração.
@@ -426,7 +426,7 @@ _Auto-split rationale: original SI would have 12 Technical actions; split per "a
 ### SI-03.10 — Endpoints GET /videos/:code/stream e GET /videos/:code/download
 
 **Route:** GET /videos/:code/stream, GET /videos/:code/download
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-stream-download.plan.md`
 **Authorization:** stream — Anonymous (`@Public()`), só `ready`; download — Owner, `processing_status ≠ draft` (per `### Authorization Matrix`)
 
 **Description:** Entrega streaming e download por redirecionamento `302` para URLs `GET` pré-assinadas de curta duração, deixando `Range`/`206` e a transferência dos bytes com o storage.
