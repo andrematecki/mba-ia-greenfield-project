@@ -53,9 +53,9 @@ Entregar o serviço de armazenamento de arquivos (vídeos e thumbnails) e o serv
 **Technical actions:**
 
 1. Criar `src/config/storage.config.ts`, `src/config/upload.config.ts` e `src/config/queue.config.ts` com `registerAs('storage' | 'upload' | 'queue', ...)`, mapeando as variáveis da tabela `### Data Model → Environment contract`; `S3_FORCE_PATH_STYLE` convertido para `boolean` (per `phase-03-videos/TD-13`, `phase-01-configuracao-base/TD-03`)
-2. Estender `src/config/env.validation.ts` — `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` URI obrigatórios; `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` obrigatórios; `S3_FORCE_PATH_STYLE` `'true' | 'false'`; `UPLOAD_MAX_BYTES` inteiro positivo com default `10737418240` (10 GiB); `UPLOAD_PART_SIZE_BYTES` inteiro `≥ 5242880` (mínimo do multipart S3); `UPLOAD_URL_TTL_SECONDS` inteiro positivo; `QUEUE_HOST` default `valkey`, `QUEUE_PORT` porta default `6379`, `QUEUE_PREFIX` string não vazia (per `phase-03-videos/TD-03`, `phase-03-videos/TD-13`, `phase-01-configuracao-base/TD-02`)
+2. Estender `src/config/env.validation.ts` — `S3_ENDPOINT`/`S3_PUBLIC_ENDPOINT` URI obrigatórios; `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` obrigatórios; `S3_FORCE_PATH_STYLE` `'true' | 'false'`; `UPLOAD_MAX_BYTES` inteiro positivo com default `10737418240` (10 GiB); `UPLOAD_PART_SIZE_BYTES` inteiro `≥ 5242880` (mínimo do multipart S3); `UPLOAD_URL_TTL_SECONDS` inteiro positivo; `VIDEO_URL_TTL_SECONDS` inteiro positivo com default `300`; `QUEUE_HOST` default `valkey`, `QUEUE_PORT` porta default `6379`, `QUEUE_PREFIX` string não vazia (per `phase-03-videos/TD-03`, `phase-03-videos/TD-13`, `phase-01-configuracao-base/TD-02`)
 3. Adicionar `storageConfig`, `uploadConfig` e `queueConfig` ao `load` do `ConfigModule.forRoot` em `src/app.module.ts`; acrescentar as chaves a `.env.example` e `.env` com valores de dev (`S3_ENDPOINT=http://minio:9000`, `S3_PUBLIC_ENDPOINT=http://localhost:9000`, `S3_BUCKET=streamtube`, `S3_FORCE_PATH_STYLE=true`, credenciais do `minio`, `QUEUE_HOST=valkey`) e espelhar o que o Compose precisar (per `phase-03-videos/TD-13`)
-4. Criar `.env.test` versionado só com overrides de teste (`S3_BUCKET=streamtube-test`, `S3_PUBLIC_ENDPOINT=http://minio:9000`, `QUEUE_PREFIX` próprio de teste) e `test/setup-env.ts`, que carrega `.env` e em seguida `.env.test` com `override: true`; trocar `setupFiles: ["dotenv/config"]` por esse setup no `jest` do `package.json` (`<rootDir>/../test/setup-env.ts`) e em `test/jest-e2e.json` (per `phase-03-videos/TD-15`)
+4. Criar `.env.test` versionado só com overrides de teste (`S3_BUCKET=streamtube-test`, `S3_PUBLIC_ENDPOINT=http://minio:9000`, `QUEUE_PREFIX` próprio de teste, `VIDEO_URL_TTL_SECONDS=2`) e `test/setup-env.ts`, que carrega `.env` e em seguida `.env.test` com `override: true`; trocar `setupFiles: ["dotenv/config"]` por esse setup no `jest` do `package.json` (`<rootDir>/../test/setup-env.ts`) e em `test/jest-e2e.json` (per `phase-03-videos/TD-15`)
 5. Atualizar a seção "Jest Configuration" de `nestjs-project/CLAUDE.md` — `setupFiles` agora aponta para `test/setup-env.ts` (`.env` + `.env.test` com override), e por que o bucket/prefixo de teste não pode vir do `.env` (per `phase-03-videos/TD-15`)
 
 **Tests:**
@@ -71,7 +71,7 @@ Entregar o serviço de armazenamento de arquivos (vídeos e thumbnails) e o serv
 
 - A aplicação não sobe com `S3_BUCKET` ausente: a validação do Joi falha citando `S3_BUCKET`
 - `UPLOAD_PART_SIZE_BYTES=1048576` é rejeitado na inicialização; `UPLOAD_MAX_BYTES` ausente resolve para `10737418240`
-- Dentro do processo Jest (unit/integration e e2e), `S3_BUCKET` resolve para `streamtube-test`, `S3_PUBLIC_ENDPOINT` para `http://minio:9000` e `QUEUE_PREFIX` para o prefixo de teste
+- Dentro do processo Jest (unit/integration e e2e), `S3_BUCKET` resolve para `streamtube-test`, `S3_PUBLIC_ENDPOINT` para `http://minio:9000` e `QUEUE_PREFIX` para o prefixo de teste; `VIDEO_URL_TTL_SECONDS` resolve para `2`
 - Fora do Jest (`npm run start:dev`), as mesmas variáveis resolvem para os valores de dev do `.env`
 - `ConfigType<typeof storageConfig>` expõe `forcePathStyle` como `boolean`, não string
 
@@ -398,7 +398,7 @@ _Auto-split rationale: original SI would have 12 Technical actions; split per "a
 
 **Technical actions:**
 
-1. Adicionar `VIDEO_URL_TTL_SECONDS` (constante curta) em `src/videos/videos.constants.ts` — usada para thumbnail, streaming e download (per `phase-03-videos/TD-10`)
+1. Ler `VIDEO_URL_TTL_SECONDS` da config `storage` (`ConfigType<typeof storageConfig>`, chave `videoUrlTtlSeconds`, definida em SI-03.2) no `VideosService` — usada para thumbnail, streaming e download; nada de constante fixa, para o teste usar TTL curto (per `phase-03-videos/TD-10`, `phase-03-videos/TD-15`)
 2. Adicionar `VideosService.findPublicByCode(code)` — formato inválido, inexistente ou `processing_status ≠ ready` → `VideoNotFoundException` (não revela a diferença entre os casos) (per `phase-03-videos/TD-09`, AMB-2)
 3. Adicionar `VideosService.getPublicVideo(code)` — monta `code`, `title`, `duration_seconds`, `width`, `height`, `created_at` e `thumbnail_url` via `presignGetObject(thumbnail_key, { signer: 'public', ttlSeconds: VIDEO_URL_TTL_SECONDS })` (per `phase-03-videos/TD-10`, `phase-03-videos/TD-13`)
 4. Criar `src/videos/dto/video-response.dto.ts` e a rota `GET /videos/:code` com `@Public()`, `@ApiOperation`, `@ApiParam('code')` e `@ApiResponse` 200/404 (per `openapi-docs-nestjs/TD-01`)
@@ -445,7 +445,7 @@ _Auto-split rationale: original SI would have 12 Technical actions; split per "a
 | `VideosService.getStreamUrl` / `getDownloadUrl` | Unit (mocks): status ≠ `ready` no stream, `draft` no download, outro canal, montagem do `Content-Disposition` com nome contendo aspas | `src/videos/videos.service.spec.ts` |
 | `VideosService.getStreamUrl` / `getDownloadUrl` | Integration (Postgres + MinIO reais): a URL do stream atende `Range` com `206`; a do download responde `Content-Disposition: attachment` | `src/videos/videos.service.integration-spec.ts` |
 
-**Dependencies:** SI-03.9 — `findPublicByCode` e `VIDEO_URL_TTL_SECONDS`; SI-03.6 — `findOwnedByCode`.
+**Dependencies:** SI-03.9 — `findPublicByCode` e a leitura de `VIDEO_URL_TTL_SECONDS` da config; SI-03.6 — `findOwnedByCode`.
 
 **Acceptance criteria:**
 
@@ -545,6 +545,7 @@ Novas variáveis validadas pelo Joi em `src/config/env.validation.ts` e espelhad
 | `UPLOAD_MAX_BYTES` | `upload` | Limite de 10GB (per phase-03-videos/TD-03) |
 | `UPLOAD_PART_SIZE_BYTES` | `upload` | Tamanho de parte fixo do servidor (per phase-03-videos/TD-03); mínimo de 5 MiB exigido pelo multipart S3 |
 | `UPLOAD_URL_TTL_SECONDS` | `upload` | TTL das URLs pré-assinadas de upload de parte (per phase-03-videos/TD-03) |
+| `VIDEO_URL_TTL_SECONDS` | `storage` | TTL das URLs `GET` pré-assinadas de thumbnail, streaming e download; default `300`; `.env.test` usa valor curto (`2`) para o e2e verificar a expiração sem espera longa (per phase-03-videos/TD-10, TD-15) |
 | `QUEUE_HOST` | `queue` | Nome do serviço de fila no Compose (`valkey`) (per phase-03-videos/TD-01) |
 | `QUEUE_PORT` | `queue` | Porta do Valkey |
 | `QUEUE_PREFIX` | `queue` | Prefixo das chaves BullMQ; prefixo de teste próprio em `.env.test` (per phase-03-videos/TD-15) |

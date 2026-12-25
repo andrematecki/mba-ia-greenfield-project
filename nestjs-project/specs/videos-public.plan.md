@@ -43,7 +43,7 @@ target_file: test/videos-public.e2e-spec.ts
     - expect: status `200` com `thumbnail_url`
   2. `GET` direto na `thumbnail_url`
     - expect: status `200` com `Content-Type: image/jpeg`
-  3. Aguardar `VIDEO_URL_TTL_SECONDS` (+ margem; usar TTL curto da config de teste ou fake timer não se aplica — a expiração é do storage) e repetir o `GET` na mesma URL
+  3. Aguardar `VIDEO_URL_TTL_SECONDS` + 1s (o `.env.test` define `VIDEO_URL_TTL_SECONDS=2`, então ~3s; fake timer não se aplica — a expiração é do storage) e repetir o `GET` na mesma URL
     - expect: status `403`
 
 #### 1.3. codes-distintos-devolvem-o-proprio-video
