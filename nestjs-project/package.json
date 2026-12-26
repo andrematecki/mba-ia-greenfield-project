@@ -89,7 +89,7 @@
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
     "setupFiles": [
-      "dotenv/config"
+      "<rootDir>/../test/setup-env.ts"
     ]
   }
 }

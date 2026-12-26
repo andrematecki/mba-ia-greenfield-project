@@ -135,7 +135,8 @@ Conventions for **how to write** each kind of test (mocking patterns, AAA struct
 
 These settings are required in `package.json` (jest config) and `test/jest-e2e.json` for the project's tests to work correctly:
 
-- `setupFiles: ["dotenv/config"]` — without this, `.env` is not loaded inside the Jest process. `DB_HOST`, `JWT_SECRET`, etc. fall back to undefined or to the host's `localhost`, breaking container-to-container DNS.
+- `setupFiles` points to `test/setup-env.ts` (`<rootDir>/../test/setup-env.ts` in `package.json`, `<rootDir>/setup-env.ts` in `test/jest-e2e.json`). It loads `.env` and then `.env.test` with `override: true`. Without it, `.env` is not loaded inside the Jest process: `DB_HOST`, `JWT_SECRET`, etc. fall back to undefined or to the host's `localhost`, breaking container-to-container DNS.
+- `.env.test` (versioned) holds **only** test overrides: `S3_BUCKET=streamtube-test`, `S3_PUBLIC_ENDPOINT=http://minio:9000`, a dedicated `QUEUE_PREFIX` and a short `VIDEO_URL_TTL_SECONDS`. The test bucket and queue prefix cannot come from `.env`: `.env` is the dev environment, and tests that truncate the bucket or drain the queue would wipe dev videos and jobs. Inside a container the test process must also sign URLs with the internal `minio:9000` host, since `localhost:9000` is unreachable from there. `override: true` is required because dotenv never overwrites a variable already set by the first load.
 - `testRegex: '.*\\.(spec|integration-spec)\\.ts$'` — covers both unit (`*.spec.ts`) and integration (`*.integration-spec.ts`) suffixes.
 
 Do not add new test-file suffixes; if a new test type is needed, update the regex deliberately.
