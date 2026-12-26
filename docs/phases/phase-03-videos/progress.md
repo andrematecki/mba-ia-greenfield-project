@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/14 completed
+**SIs:** 4/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -35,9 +35,16 @@
   - `presignUploadParts` devolve `{ partNumber, url }[]` e `listParts` devolve `{ partNumber, etag, sizeBytes }[]`; o mapeamento para snake_case do contrato HTTP fica com o SI-03.5/03.6.
 
 ### SI-03.4 — Criar entidade `Video`, migration e `VideosModule`
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 16 passing (`video.entity.integration-spec.ts`, `migrations.integration-spec.ts`, `video-code.util.spec.ts`, `channels.service.integration-spec.ts`, `videos.module.spec.ts`); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - `id` continua `@PrimaryGeneratedColumn('uuid')` (DEFAULT `uuid_generate_v4()` no banco), mas o valor atribuído pela aplicação antes do `save` é respeitado. O teste de entidade prova isso com `randomUUID()` + `storage_key` composto.
+  - `VideosService` foi criado vazio (stub) porque o módulo precisa exportá-lo. A lógica entra a partir do SI-03.5.
+  - Migration gerada: `1798251770215-CreateVideos.ts`, formatada com prettier e aplicada no banco de dev/teste com `migration:run`.
+  - O teste de revert do `migrations.integration-spec.ts` agora desfaz a `CreateVideos` (antes desfazia a `CreateAuthTokens`). Ele verifica a ausência da tabela `videos` e do tipo `videos_processing_status_enum`, e que as tabelas de token continuam no banco.
+  - `cleanAllTables` passou a fazer `DELETE FROM "videos"`, então toda suíte que o usa depende de a tabela existir (migration aplicada). As suítes que sobem DataSource com `synchronize: true` sem `Video` nas entidades não criam a tabela.
+  - Revisão: removido `enumName` explícito da coluna `processing_status` — com ele o `migration:generate --dryrun` acusava recriar o enum com os mesmos valores (falso positivo do TypeORM 0.3); sem ele o nome padrão é idêntico (`videos_processing_status_enum`), a migration não muda e o dry-run retorna "No changes", alinhado ao padrão da `verification_tokens` (fase 02).
+  - Warnings de lint já existentes em `channels.service.spec.ts` e `create-test-data-source.ts` (`no-unsafe-*`, `Function` type) ficaram fora de escopo.
 
 ### SI-03.5 — Endpoint POST /videos (pré-cadastro + início do multipart)
 - **Status:** pending
