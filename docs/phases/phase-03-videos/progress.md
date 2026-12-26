@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/14 completed
+**SIs:** 3/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -23,9 +23,16 @@
   - Os factories com valor obrigatório usam `process.env.X as string`; a presença é garantida pelo Joi, que roda antes do `load`.
 
 ### SI-03.3 — Criar `StorageModule` (cliente S3 interno + público)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 10 passing (`storage.module.spec.ts` + `storage.service.integration-spec.ts`); `tsc --noEmit` exit 0; eslint nos arquivos novos limpo
+- **Observations:**
+  - O `npm install` gravou `^3.1197.0` no `package.json`; ajustado para o range do plano (`^3.1194.0`), e o lock resolve 3.1197.0 nos dois pacotes.
+  - `listParts` pagina manualmente por `IsTruncated` em vez de usar `paginateListParts`. O paginador do SDK só para quando `NextPartNumberMarker` vem ausente, e o MinIO devolve esse marcador também na última página, o que fazia o laço não terminar (o teste travava).
+  - Os tokens dos dois clients (`S3_INTERNAL_CLIENT`, `S3_PUBLIC_CLIENT`) ficam em `src/storage/storage.constants.ts`. `storage.errors.ts` também exporta `translateStorageError` e `isNotFoundError` (`NotFound`/`NoSuchKey` → `headObject` devolve `null`).
+  - Os erros do módulo (`StorageNoSuchUploadError`, `StorageInvalidPartsError`) estendem `Error`, e não `DomainException`: o `VideosService` (SI-03.7.2) os traduz nos errorCodes HTTP.
+  - `src/test/minio.ts` recusa limpar um bucket cujo nome não termine em `-test`, para não apagar o bucket de dev se o `.env.test` não for carregado. Também exporta `createTestS3Client()`.
+  - No `.env.test` os dois endpoints são `minio:9000`. Por isso o teste de host do `presignUploadParts` sobrescreve `storage.publicEndpoint` com um host distinto, para provar que a URL usa o client público.
+  - `presignUploadParts` devolve `{ partNumber, url }[]` e `listParts` devolve `{ partNumber, etag, sizeBytes }[]`; o mapeamento para snake_case do contrato HTTP fica com o SI-03.5/03.6.
 
 ### SI-03.4 — Criar entidade `Video`, migration e `VideosModule`
 - **Status:** pending
