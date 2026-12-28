@@ -7,14 +7,17 @@ import { ChannelsService } from '../channels/channels.service';
 import {
   UnsupportedVideoFormatException,
   UploadTooLargeException,
+  VideoAccessDeniedException,
+  VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
 import uploadConfig from '../config/upload.config';
 import { videoOriginalKey } from '../storage/storage.keys';
 import { StorageService } from '../storage/storage.service';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
+import { UploadStateResponseDto } from './dto/upload-state-response.dto';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
-import { generateVideoCode } from './video-code.util';
+import { generateVideoCode, VIDEO_CODE_PATTERN } from './video-code.util';
 
 // Closed list of accepted formats: extension → the only MIME it may declare.
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -114,7 +117,7 @@ export class VideosService {
     }
 
     const partSizeBytes = this.upload.partSizeBytes;
-    const partCount = Math.ceil(dto.size_bytes / partSizeBytes);
+    const partCount = this.partCountFor(dto.size_bytes);
     const ttlSeconds = this.upload.urlTtlSeconds;
     const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
     const partUrls = await this.storageService.presignUploadParts(
@@ -138,6 +141,90 @@ export class VideosService {
         })),
       },
     };
+  }
+
+  /**
+   * Loads a video for an owner-only route. An invalid code format and an
+   * unknown code both raise VIDEO_NOT_FOUND, so the two cases are
+   * indistinguishable to the caller.
+   */
+  async findOwnedByCode(code: string, userId: string): Promise<Video> {
+    if (!VIDEO_CODE_PATTERN.test(code)) {
+      throw new VideoNotFoundException();
+    }
+    const video = await this.videos.findOneBy({ code });
+    if (!video) {
+      throw new VideoNotFoundException();
+    }
+    const channel = await this.channelsService.findByUserId(userId);
+    if (!channel || channel.id !== video.channel_id) {
+      throw new VideoAccessDeniedException();
+    }
+    return video;
+  }
+
+  async getUploadState(
+    code: string,
+    userId: string,
+  ): Promise<UploadStateResponseDto> {
+    const video = await this.findOwnedByCode(code, userId);
+    if (
+      video.processing_status !== VideoProcessingStatus.DRAFT ||
+      !video.upload_id
+    ) {
+      return {
+        code: video.code,
+        processing_status: video.processing_status,
+        upload: null,
+      };
+    }
+
+    const uploadedParts = await this.storageService.listParts(
+      video.storage_key,
+      video.upload_id,
+    );
+    const received = new Set(uploadedParts.map((part) => part.partNumber));
+    const partCount = this.partCountFor(video.size_bytes);
+    const missing = Array.from({ length: partCount }, (_, i) => i + 1).filter(
+      (partNumber) => !received.has(partNumber),
+    );
+
+    const ttlSeconds = this.upload.urlTtlSeconds;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    const partUrls =
+      missing.length > 0
+        ? await this.storageService.presignUploadParts(
+            video.storage_key,
+            video.upload_id,
+            missing,
+            ttlSeconds,
+          )
+        : [];
+
+    return {
+      code: video.code,
+      processing_status: video.processing_status,
+      upload: {
+        part_size_bytes: this.upload.partSizeBytes,
+        part_count: partCount,
+        expires_at: expiresAt.toISOString(),
+        uploaded_parts: uploadedParts
+          .sort((a, b) => a.partNumber - b.partNumber)
+          .map((part) => ({
+            part_number: part.partNumber,
+            etag: part.etag,
+            size_bytes: part.sizeBytes,
+          })),
+        part_urls: partUrls.map((part) => ({
+          part_number: part.partNumber,
+          url: part.url,
+        })),
+      },
+    };
+  }
+
+  private partCountFor(sizeBytes: number): number {
+    return Math.ceil(sizeBytes / this.upload.partSizeBytes);
   }
 
   private async insertWithUniqueCode(

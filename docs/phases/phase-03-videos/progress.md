@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/14 completed
+**SIs:** 6/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -59,9 +59,15 @@
   - A lista persistente de tasks não foi criada: as ferramentas `TaskCreate`/`TaskUpdate` não estão disponíveis nesta sessão. O acompanhamento fica no `progress.md`.
 
 ### SI-03.6 — Endpoint GET /videos/:code/upload (estado para retomada)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 30 passing (`videos.service.spec.ts` 22, `videos.service.integration-spec.ts` 3 + e2e `test/videos-upload-state.e2e-spec.ts` com os 5 cenários do spec); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - `findOwnedByCode` valida o formato com `VIDEO_CODE_PATTERN` antes de consultar o banco. Usuário sem canal recebe `VIDEO_ACCESS_DENIED`, assim como o de outro canal.
+  - `getUploadState` devolve `upload: null` quando o status não é `draft` e também quando `upload_id` é nulo (guarda defensiva). Se todas as partes já chegaram, `part_urls` sai vazio e o presign não é chamado.
+  - O cálculo de `part_count` foi extraído para um helper privado `partCountFor`, usado por `createDraft` e `getUploadState`.
+  - O teste de integração e o e2e sobrescrevem `uploadConfig.KEY` com partes de 5 MiB (o mínimo do S3 para partes não finais) em vez dos 64 MiB do `.env`, para não subir 64 MiB por cenário.
+  - `next-frontend/package-lock.json` tinha uma mudança não commitada fora do subprojeto (flag `dev: true` do `fsevents`), já presente antes deste SI e não tocada aqui.
+  - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.7.1 — Infra: `QueueModule` e fila `video-processing`
 - **Status:** pending

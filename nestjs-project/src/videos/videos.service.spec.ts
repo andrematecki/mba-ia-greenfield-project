@@ -6,10 +6,12 @@ import type { Channel } from '../channels/entities/channel.entity';
 import {
   UnsupportedVideoFormatException,
   UploadTooLargeException,
+  VideoAccessDeniedException,
+  VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
 import uploadConfig from '../config/upload.config';
 import { StorageService } from '../storage/storage.service';
-import { Video } from './entities/video.entity';
+import { Video, VideoProcessingStatus } from './entities/video.entity';
 import { VideosService } from './videos.service';
 
 const MIB = 1024 * 1024;
@@ -223,6 +225,162 @@ describe('VideosService — createDraft', () => {
     const [key, uploadId] = storage.abortMultipartUpload.mock.calls[0];
     expect(key).toBe(storage.createMultipartUpload.mock.calls[0][0]);
     expect(uploadId).toBe('upload-1');
+    expect(storage.presignUploadParts).not.toHaveBeenCalled();
+  });
+});
+
+describe('VideosService — findOwnedByCode / getUploadState', () => {
+  const CODE = 'AbCdEfGhIjK';
+  let service: VideosService;
+  let repo: jest.Mocked<Pick<Repository<Video>, 'findOneBy'>>;
+  let storage: jest.Mocked<
+    Pick<StorageService, 'listParts' | 'presignUploadParts'>
+  >;
+  let channels: jest.Mocked<Pick<ChannelsService, 'findByUserId'>>;
+
+  function draft(overrides: Partial<Video> = {}): Video {
+    return {
+      id: 'video-1',
+      code: CODE,
+      channel_id: 'channel-1',
+      size_bytes: 2 * upload.partSizeBytes + 1,
+      processing_status: VideoProcessingStatus.DRAFT,
+      storage_key: 'videos/video-1/original.mp4',
+      upload_id: 'upload-1',
+      ...overrides,
+    } as Video;
+  }
+
+  beforeEach(async () => {
+    repo = { findOneBy: jest.fn().mockResolvedValue(draft()) };
+    storage = {
+      listParts: jest.fn().mockResolvedValue([]),
+      presignUploadParts: jest.fn(
+        (
+          _key: string,
+          _uploadId: string,
+          partNumbers: number[],
+          _ttl: number,
+        ) =>
+          Promise.resolve(
+            partNumbers.map((partNumber) => ({
+              partNumber,
+              url: `http://storage/part/${partNumber}`,
+            })),
+          ),
+      ),
+    };
+    channels = {
+      findByUserId: jest.fn().mockResolvedValue({ id: 'channel-1' } as Channel),
+    };
+
+    const module = await Test.createTestingModule({
+      providers: [
+        VideosService,
+        { provide: getRepositoryToken(Video), useValue: repo },
+        { provide: StorageService, useValue: storage },
+        { provide: ChannelsService, useValue: channels },
+        { provide: uploadConfig.KEY, useValue: upload },
+      ],
+    }).compile();
+    service = module.get(VideosService);
+  });
+
+  it('should raise VIDEO_NOT_FOUND for an invalid code format without querying the DB', async () => {
+    await expect(service.findOwnedByCode('curto', 'user-1')).rejects.toThrow(
+      VideoNotFoundException,
+    );
+    expect(repo.findOneBy).not.toHaveBeenCalled();
+  });
+
+  it('should raise VIDEO_NOT_FOUND for an unknown code', async () => {
+    repo.findOneBy.mockResolvedValue(null);
+
+    await expect(service.findOwnedByCode(CODE, 'user-1')).rejects.toThrow(
+      VideoNotFoundException,
+    );
+    expect(repo.findOneBy).toHaveBeenCalledWith({ code: CODE });
+  });
+
+  it('should raise VIDEO_ACCESS_DENIED when the video belongs to another channel', async () => {
+    channels.findByUserId.mockResolvedValue({ id: 'channel-2' } as Channel);
+
+    await expect(service.findOwnedByCode(CODE, 'user-2')).rejects.toThrow(
+      VideoAccessDeniedException,
+    );
+  });
+
+  it('should raise VIDEO_ACCESS_DENIED when the user has no channel', async () => {
+    channels.findByUserId.mockResolvedValue(null);
+
+    await expect(service.findOwnedByCode(CODE, 'user-2')).rejects.toThrow(
+      VideoAccessDeniedException,
+    );
+  });
+
+  it('should return upload null without touching the storage outside draft', async () => {
+    repo.findOneBy.mockResolvedValue(
+      draft({
+        processing_status: VideoProcessingStatus.PROCESSING,
+        upload_id: null,
+      }),
+    );
+
+    const res = await service.getUploadState(CODE, 'user-1');
+
+    expect(res).toEqual({
+      code: CODE,
+      processing_status: VideoProcessingStatus.PROCESSING,
+      upload: null,
+    });
+    expect(storage.listParts).not.toHaveBeenCalled();
+    expect(storage.presignUploadParts).not.toHaveBeenCalled();
+  });
+
+  it('should presign only the parts missing from ListParts', async () => {
+    storage.listParts.mockResolvedValue([
+      { partNumber: 2, etag: '"etag-2"', sizeBytes: upload.partSizeBytes },
+    ]);
+
+    const res = await service.getUploadState(CODE, 'user-1');
+
+    expect(storage.listParts).toHaveBeenCalledWith(
+      'videos/video-1/original.mp4',
+      'upload-1',
+    );
+    expect(storage.presignUploadParts).toHaveBeenCalledWith(
+      'videos/video-1/original.mp4',
+      'upload-1',
+      [1, 3],
+      upload.urlTtlSeconds,
+    );
+    expect(res.upload).toMatchObject({
+      part_size_bytes: upload.partSizeBytes,
+      part_count: 3,
+      uploaded_parts: [
+        { part_number: 2, etag: '"etag-2"', size_bytes: upload.partSizeBytes },
+      ],
+      part_urls: [
+        { part_number: 1, url: 'http://storage/part/1' },
+        { part_number: 3, url: 'http://storage/part/3' },
+      ],
+    });
+    expect(Date.parse(res.upload!.expires_at)).toBeGreaterThan(Date.now());
+  });
+
+  it('should return no part URLs and skip presigning when every part was received', async () => {
+    storage.listParts.mockResolvedValue(
+      [1, 2, 3].map((partNumber) => ({
+        partNumber,
+        etag: `"etag-${partNumber}"`,
+        sizeBytes: 1,
+      })),
+    );
+
+    const res = await service.getUploadState(CODE, 'user-1');
+
+    expect(res.upload!.part_urls).toEqual([]);
+    expect(res.upload!.uploaded_parts).toHaveLength(3);
     expect(storage.presignUploadParts).not.toHaveBeenCalled();
   });
 });

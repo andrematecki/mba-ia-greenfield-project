@@ -96,3 +96,80 @@ describe('VideosService.createDraft (integration)', () => {
     expect(put.headers.get('etag')).toBeTruthy();
   });
 });
+
+describe('VideosService.getUploadState (integration)', () => {
+  // 5 MiB (the S3 minimum for non-final parts) instead of the 64 MiB from
+  // .env keeps the uploaded part light.
+  const PART_SIZE = 5 * MIB;
+  let module: TestingModule;
+  let service: VideosService;
+  let dataSource: DataSource;
+  let channel: Channel;
+
+  beforeAll(async () => {
+    module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [storageConfig, uploadConfig],
+        }),
+        TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        VideosModule,
+      ],
+    })
+      .overrideProvider(uploadConfig.KEY)
+      .useValue({
+        maxBytes: 100 * MIB,
+        partSizeBytes: PART_SIZE,
+        urlTtlSeconds: 600,
+      })
+      .compile();
+    service = module.get(VideosService);
+    dataSource = module.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await clearTestBucket('videos/');
+    await module.close();
+  });
+
+  beforeEach(async () => {
+    await cleanAllTables(dataSource);
+    await clearTestBucket('videos/');
+    const user = await dataSource
+      .getRepository(User)
+      .save({ email: 'videos_state_int@example.com', password: 'hashed' });
+    channel = await dataSource.getRepository(Channel).save({
+      name: 'videos_state_int',
+      nickname: 'videos_state_int',
+      user_id: user.id,
+    });
+  });
+
+  it('lists the uploaded part 1 of 3 and presigns only parts 2 and 3', async () => {
+    const created = await service.createDraft(channel.user_id, {
+      filename: 'clip.mp4',
+      content_type: 'video/mp4',
+      size_bytes: 2 * PART_SIZE + 1,
+    });
+    const put = await fetch(created.upload.part_urls[0].url, {
+      method: 'PUT',
+      body: new Uint8Array(Buffer.alloc(PART_SIZE, 1)),
+    });
+    expect(put.status).toBe(200);
+
+    const state = await service.getUploadState(created.code, channel.user_id);
+
+    expect(state.processing_status).toBe(VideoProcessingStatus.DRAFT);
+    expect(state.upload).not.toBeNull();
+    expect(state.upload!.part_count).toBe(3);
+    expect(state.upload!.uploaded_parts).toEqual([
+      {
+        part_number: 1,
+        etag: put.headers.get('etag'),
+        size_bytes: PART_SIZE,
+      },
+    ]);
+    expect(state.upload!.part_urls.map((p) => p.part_number)).toEqual([2, 3]);
+  });
+});
