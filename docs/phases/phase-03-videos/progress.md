@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/14 completed
+**SIs:** 5/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -47,9 +47,16 @@
   - Warnings de lint já existentes em `channels.service.spec.ts` e `create-test-data-source.ts` (`no-unsafe-*`, `Function` type) ficaram fora de escopo.
 
 ### SI-03.5 — Endpoint POST /videos (pré-cadastro + início do multipart)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 26 passing (`videos.service.spec.ts`, `videos.service.integration-spec.ts`, `videos.module.spec.ts` + e2e `test/videos-create.e2e-spec.ts` com 8 cenários do spec); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - O insert usa `repository.insert` (e não `save`), porque o `id` vem atribuído pela aplicação e o `save` faria um SELECT antes. Quando a unique de `code` é violada (`23505` com `(code)` no `detail`), o código é gerado de novo, até 5 tentativas. O multipart é iniciado uma única vez, já que a key depende só do `id`.
+  - Se o insert falhar, o multipart é abortado e o erro original é relançado. Se o abort também falhar, sobe um `AggregateError` com os dois erros, para não engolir nenhum (regra de services).
+  - O `content_type` persistido é o MIME canônico da extensão; a comparação com o valor recebido ignora maiúsculas/minúsculas, assim como a extensão.
+  - Usuário sem canal lança um `Error` genérico (500). Pelo fluxo de cadastro isso não acontece, e o plano não define errorCode para o caso.
+  - `videos.module.spec.ts` passou a carregar `uploadConfig`, porque o `VideosService` agora injeta essa config.
+  - Os warnings `no-unsafe-*` sobre `res.body` no e2e seguem o mesmo padrão de `auth.e2e-spec.ts`.
+  - A lista persistente de tasks não foi criada: as ferramentas `TaskCreate`/`TaskUpdate` não estão disponíveis nesta sessão. O acompanhamento fica no `progress.md`.
 
 ### SI-03.6 — Endpoint GET /videos/:code/upload (estado para retomada)
 - **Status:** pending

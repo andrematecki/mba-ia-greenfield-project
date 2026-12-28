@@ -48,3 +48,23 @@ export class TokenReuseDetectedException extends DomainException {
     );
   }
 }
+
+export class UnsupportedVideoFormatException extends DomainException {
+  constructor() {
+    super(
+      'UNSUPPORTED_VIDEO_FORMAT',
+      422,
+      'Only MP4 (video/mp4) and WebM (video/webm) files are accepted, with matching extension and content type',
+    );
+  }
+}
+
+export class UploadTooLargeException extends DomainException {
+  constructor(maxBytes: number) {
+    super(
+      'UPLOAD_TOO_LARGE',
+      422,
+      `File size exceeds the maximum of ${maxBytes} bytes`,
+    );
+  }
+}
