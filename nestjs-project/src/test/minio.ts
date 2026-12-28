@@ -55,18 +55,21 @@ export async function clearTestBucket(prefix = ''): Promise<void> {
       }
     }
 
+    // MinIO only honours Prefix on ListMultipartUploads when it equals a full
+    // object key (a "videos/" prefix lists nothing), so list every pending
+    // upload of the test bucket and filter by prefix here.
     let keyMarker: string | undefined;
     let uploadIdMarker: string | undefined;
     do {
       const uploads = await client.send(
         new ListMultipartUploadsCommand({
           Bucket: bucket,
-          Prefix: prefix,
           KeyMarker: keyMarker,
           UploadIdMarker: uploadIdMarker,
         }),
       );
       for (const upload of uploads.Uploads ?? []) {
+        if (!upload.Key?.startsWith(prefix)) continue;
         await client.send(
           new AbortMultipartUploadCommand({
             Bucket: bucket,
