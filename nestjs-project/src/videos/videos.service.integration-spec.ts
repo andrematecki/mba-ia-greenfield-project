@@ -20,6 +20,8 @@ import { clearTestBucket } from '../test/minio';
 import { obliterateTestQueue } from '../test/queue';
 import { User } from '../users/entities/user.entity';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
+import { generateVideoCode } from './video-code.util';
+import { VideoFailureReason } from './video-failure-reason';
 import {
   PROCESS_VIDEO_JOB,
   VIDEO_PROCESSING_QUEUE,
@@ -325,4 +327,150 @@ describe('VideosService.completeUpload (integration)', () => {
     expect(await storage.headObject(video.storage_key)).toBeNull();
     expect(await queue.getJob(video.id)).toBeUndefined();
   });
+});
+
+describe('VideosService.markReady / markFailed (integration)', () => {
+  let module: TestingModule;
+  let service: VideosService;
+  let dataSource: DataSource;
+  let channel: Channel;
+
+  const METADATA = {
+    durationSeconds: 3.02,
+    width: 640,
+    height: 360,
+    videoCodec: 'h264',
+    audioCodec: 'aac',
+    thumbnailKey: 'videos/some-id/thumbnail.jpg',
+  };
+
+  beforeAll(async () => {
+    module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [storageConfig, uploadConfig, queueConfig],
+        }),
+        TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        QueueModule,
+        VideosModule,
+      ],
+    }).compile();
+    service = module.get(VideosService);
+    dataSource = module.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await module.close();
+  });
+
+  beforeEach(async () => {
+    await cleanAllTables(dataSource);
+    const user = await dataSource
+      .getRepository(User)
+      .save({ email: 'videos_status_int@example.com', password: 'hashed' });
+    channel = await dataSource.getRepository(Channel).save({
+      name: 'videos_status_int',
+      nickname: 'videos_status_int',
+      user_id: user.id,
+    });
+  });
+
+  async function insertVideo(
+    status: VideoProcessingStatus,
+    failureReason: string | null = null,
+  ): Promise<Video> {
+    const saved = await dataSource.getRepository(Video).save({
+      code: generateVideoCode(),
+      channel_id: channel.id,
+      title: 'clip',
+      original_filename: 'clip.mp4',
+      content_type: 'video/mp4',
+      size_bytes: 1024,
+      processing_status: status,
+      failure_reason: failureReason,
+      storage_key: 'videos/x/original.mp4',
+    });
+    return dataSource.getRepository(Video).findOneByOrFail({ id: saved.id });
+  }
+
+  async function reload(video: Video): Promise<Video> {
+    return dataSource.getRepository(Video).findOneByOrFail({ id: video.id });
+  }
+
+  it('markReady writes the metadata and ready in one update for a video in processing', async () => {
+    const video = await insertVideo(VideoProcessingStatus.PROCESSING);
+
+    const changed = await service.markReady(video.id, METADATA);
+
+    expect(changed).toBe(true);
+    const row = await reload(video);
+    expect(row).toMatchObject({
+      processing_status: VideoProcessingStatus.READY,
+      duration_seconds: METADATA.durationSeconds,
+      width: METADATA.width,
+      height: METADATA.height,
+      video_codec: METADATA.videoCodec,
+      audio_codec: METADATA.audioCodec,
+      thumbnail_key: METADATA.thumbnailKey,
+      failure_reason: null,
+    });
+  });
+
+  it.each([
+    VideoProcessingStatus.DRAFT,
+    VideoProcessingStatus.READY,
+    VideoProcessingStatus.FAILED,
+  ])('markReady leaves a %s video untouched', async (status) => {
+    const video = await insertVideo(status);
+
+    const changed = await service.markReady(video.id, METADATA);
+
+    expect(changed).toBe(false);
+    expect(await reload(video)).toEqual(video);
+  });
+
+  it('markFailed writes failed and the reason for a video in processing', async () => {
+    const video = await insertVideo(VideoProcessingStatus.PROCESSING);
+
+    const changed = await service.markFailed(
+      video.id,
+      VideoFailureReason.UNSUPPORTED_FORMAT,
+    );
+
+    expect(changed).toBe(true);
+    const row = await reload(video);
+    expect(row.processing_status).toBe(VideoProcessingStatus.FAILED);
+    expect(row.failure_reason).toBe(VideoFailureReason.UNSUPPORTED_FORMAT);
+  });
+
+  it('markFailed does not overwrite the reason of a video already failed', async () => {
+    const video = await insertVideo(
+      VideoProcessingStatus.FAILED,
+      VideoFailureReason.UNSUPPORTED_FORMAT,
+    );
+
+    const changed = await service.markFailed(
+      video.id,
+      VideoFailureReason.PROCESSING_ERROR,
+    );
+
+    expect(changed).toBe(false);
+    expect(await reload(video)).toEqual(video);
+  });
+
+  it.each([VideoProcessingStatus.DRAFT, VideoProcessingStatus.READY])(
+    'markFailed leaves a %s video untouched',
+    async (status) => {
+      const video = await insertVideo(status);
+
+      const changed = await service.markFailed(
+        video.id,
+        VideoFailureReason.PROCESSING_ERROR,
+      );
+
+      expect(changed).toBe(false);
+      expect(await reload(video)).toEqual(video);
+    },
+  );
 });

@@ -14,8 +14,8 @@ import {
   type VideoFixtureName,
 } from '../test/video-fixtures';
 import { isSupportedMedia } from './media-format';
-import { MediaProbeError } from './media.errors';
-import { MediaService } from './media.service';
+import { MediaProbeError, MediaTimeoutError } from './media.errors';
+import { MediaService, runMediaCommand } from './media.service';
 import { THUMBNAIL_WIDTH } from './video-processing.constants';
 
 // Fixtures are encoded by ffmpeg and uploaded to MinIO before the suite.
@@ -152,6 +152,25 @@ describe('MediaService (integration)', () => {
       const jpeg = await media.extractThumbnail(fixtures.mp4H264Aac.url, null);
 
       expect(jpegSize(jpeg).width).toBe(THUMBNAIL_WIDTH);
+    });
+  });
+
+  describe('runMediaCommand timeout', () => {
+    it('kills a process that outlives the timeout and rejects with MediaTimeoutError', async () => {
+      const started = Date.now();
+
+      await expect(
+        runMediaCommand('sleep', ['10'], 200),
+      ).rejects.toBeInstanceOf(MediaTimeoutError);
+
+      expect(Date.now() - started).toBeLessThan(5_000);
+    });
+
+    it('resolves normally when the process finishes within the timeout', async () => {
+      const result = await runMediaCommand('ffprobe', ['-version'], 10_000);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString('utf8')).toContain('ffprobe version');
     });
   });
 });

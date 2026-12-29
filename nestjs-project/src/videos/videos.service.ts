@@ -29,6 +29,7 @@ import { CreateVideoDto } from './dto/create-video.dto';
 import { UploadStateResponseDto } from './dto/upload-state-response.dto';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
 import { generateVideoCode, VIDEO_CODE_PATTERN } from './video-code.util';
+import { VideoFailureReason } from './video-failure-reason';
 import {
   PROCESS_VIDEO_JOB,
   PROCESS_VIDEO_JOB_OPTIONS,
@@ -70,6 +71,16 @@ function splitExtension(filename: string): { base: string; ext: string } {
     base: filename.slice(0, dot),
     ext: filename.slice(dot + 1).toLowerCase(),
   };
+}
+
+/** Metadata the worker extracts from a processed video. */
+export interface VideoMetadata {
+  durationSeconds: number | null;
+  width: number;
+  height: number;
+  videoCodec: string;
+  audioCodec: string | null;
+  thumbnailKey: string;
 }
 
 @Injectable()
@@ -181,6 +192,47 @@ export class VideosService {
       throw new VideoAccessDeniedException();
     }
     return video;
+  }
+
+  findById(id: string): Promise<Video | null> {
+    return this.videos.findOneBy({ id });
+  }
+
+  /**
+   * Records the processing result and moves the video to `ready` in a single
+   * update. Only a video still in `processing` is changed; returns whether it
+   * was.
+   */
+  async markReady(id: string, metadata: VideoMetadata): Promise<boolean> {
+    const result = await this.videos.update(
+      { id, processing_status: VideoProcessingStatus.PROCESSING },
+      {
+        duration_seconds: metadata.durationSeconds,
+        width: metadata.width,
+        height: metadata.height,
+        video_codec: metadata.videoCodec,
+        audio_codec: metadata.audioCodec,
+        thumbnail_key: metadata.thumbnailKey,
+        processing_status: VideoProcessingStatus.READY,
+      },
+    );
+    return Boolean(result.affected);
+  }
+
+  /**
+   * Moves the video to `failed` with `reason`. Only a video still in
+   * `processing` is changed, so an earlier, more specific reason is never
+   * overwritten; returns whether it was.
+   */
+  async markFailed(id: string, reason: VideoFailureReason): Promise<boolean> {
+    const result = await this.videos.update(
+      { id, processing_status: VideoProcessingStatus.PROCESSING },
+      {
+        processing_status: VideoProcessingStatus.FAILED,
+        failure_reason: reason,
+      },
+    );
+    return Boolean(result.affected);
   }
 
   async getUploadState(

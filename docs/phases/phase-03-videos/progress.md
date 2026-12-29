@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 9/14 completed
+**SIs:** 10/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -106,9 +106,17 @@
   - `createVideoFixtures` gera as 4 fixtures em paralelo (3 s, 640×360, a partir de `testsrc2` + `sine`) e as envia ao bucket sob um prefixo por suíte, que o `afterAll` remove. O arquivo corrompido é texto repetido salvo como `.mp4`.
 
 ### SI-03.8.2 — Criar `VideoProcessingProcessor` (consumer do `process-video`)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 41 passing (`video-processing.processor.spec.ts` 20, `video-processing.processor.integration-spec.ts` 6, `videos.service.integration-spec.ts` 14, `video-processing.module.spec.ts` 1); `tsc --noEmit` exit 0; eslint sem erros nos arquivos do SI
+- **Observations:**
+  - Os valores de `failure_reason` viraram o enum `VideoFailureReason` em `src/videos/video-failure-reason.ts`. A assinatura de `markFailed` usa esse enum. A constante local `SIZE_MISMATCH_FAILURE_REASON` do `VideosService` continua como estava. Trocá-la pelo enum é uma limpeza separada, fora do escopo.
+  - Novas constantes em `src/video-processing/video-processing.constants.ts`: `SOURCE_URL_TTL_SECONDS = 3600` (TTL da URL interna lida pelo ffprobe e pelo ffmpeg) e `THUMBNAIL_CONTENT_TYPE`.
+  - O worker in-process só sobe com `module.init()`; `compile()` sozinho não inicia o `@Processor`. No teardown, `obliterate` da fila precisa rodar antes de `module.close()`, senão a conexão já está fechada.
+  - No teste de integração, cada vídeo aponta o `storage_key` direto para a chave da fixture, em `videos/processor-fixtures-<uuid>/`. O erro transitório é simulado com `jest.spyOn(storage, 'putObject')`. O BullMQ confirmou `attemptsMade = 3` no último evento `failed` e `attemptsMade = 1` após `UnrecoverableError`.
+  - `onFailed` captura e loga o erro de `markFailed` sem relançar, porque roda como event handler (regra `nestjs-services.md` → background tasks).
+  - **Ajuste na revisão (fora do plano):** com o storage inacessível o ffprobe sai com código ≠ 0 (`Connection refused`, verificado) e virava `MediaProbeError` → `PROBE_FAILED` definitivo, contrariando o AC de storage indisponível → retry → `PROCESSING_ERROR`. O processor agora faz `headObject(storage_key)` antes do ffprobe: storage fora do ar lança erro comum (retry); original ausente → `PROBE_FAILED`. Resta a janela pequena de o storage cair entre o `headObject` e o ffprobe (aceita; distinguir pela stderr do ffmpeg seria frágil).
+  - **Timeout (fora do plano):** `runMediaCommand` (antes `run`, agora exportado) encerra o processo com `SIGKILL` após `MEDIA_COMMAND_TIMEOUT_MS` (5 min) e rejeita com `MediaTimeoutError`, que não é erro de conteúdo: o processor o propaga e o BullMQ retenta. Sem isso, uma leitura travada deixava o job eterno em `active`. Testes: unit do processor (headObject indisponível/ausente, timeout no probe e no thumbnail) e integração do `runMediaCommand` com `sleep` real.
+  - O `AppModule` não importa o `VideoProcessingModule` (verificado por grep). A compilação do `AppModule` sem o processor é garantida por construção; não há teste dedicado.
 
 ### SI-03.8.3 — Infra: entrypoint do worker e container `video-worker`
 - **Status:** pending

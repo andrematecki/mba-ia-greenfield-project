@@ -1,7 +1,12 @@
 import { spawn } from 'child_process';
 import { Injectable } from '@nestjs/common';
-import { MediaProbeError, MediaThumbnailError } from './media.errors';
 import {
+  MediaProbeError,
+  MediaThumbnailError,
+  MediaTimeoutError,
+} from './media.errors';
+import {
+  MEDIA_COMMAND_TIMEOUT_MS,
   THUMBNAIL_CANDIDATE_FRAMES,
   THUMBNAIL_OFFSET_SECONDS,
   THUMBNAIL_WIDTH,
@@ -41,24 +46,42 @@ const STDERR_TAIL_CHARS = 2000;
 /**
  * Runs `command` without a shell and with a fixed argument list, collecting
  * stdout as bytes. Never rejects on a non-zero exit: callers map it to their
- * own error.
+ * own error. Kills the process and rejects with {@link MediaTimeoutError} when
+ * it runs longer than `timeoutMs`.
  */
-function run(command: string, args: readonly string[]): Promise<ProcessResult> {
+export function runMediaCommand(
+  command: string,
+  args: readonly string[],
+  timeoutMs: number = MEDIA_COMMAND_TIMEOUT_MS,
+): Promise<ProcessResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       shell: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
     const stdout: Buffer[] = [];
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = (stderr + chunk.toString('utf8')).slice(-STDERR_TAIL_CHARS);
     });
-    child.on('error', reject);
-    child.on('close', (exitCode) =>
-      resolve({ exitCode, stdout: Buffer.concat(stdout), stderr }),
-    );
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (exitCode) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        reject(new MediaTimeoutError(command, timeoutMs));
+        return;
+      }
+      resolve({ exitCode, stdout: Buffer.concat(stdout), stderr });
+    });
   });
 }
 
@@ -77,7 +100,7 @@ export class MediaService {
   async probe(url: string): Promise<MediaProbe> {
     let result: ProcessResult;
     try {
-      result = await run('ffprobe', [
+      result = await runMediaCommand('ffprobe', [
         '-v',
         'error',
         '-print_format',
@@ -87,6 +110,7 @@ export class MediaService {
         url,
       ]);
     } catch (error) {
+      if (error instanceof MediaTimeoutError) throw error;
       throw new MediaProbeError('ffprobe could not be started', error);
     }
     if (result.exitCode !== 0) {
@@ -141,7 +165,7 @@ export class MediaService {
     );
     let result: ProcessResult;
     try {
-      result = await run('ffmpeg', [
+      result = await runMediaCommand('ffmpeg', [
         '-v',
         'error',
         '-ss',
@@ -159,6 +183,7 @@ export class MediaService {
         'pipe:1',
       ]);
     } catch (error) {
+      if (error instanceof MediaTimeoutError) throw error;
       throw new MediaThumbnailError('ffmpeg could not be started', error);
     }
     if (result.exitCode !== 0) {

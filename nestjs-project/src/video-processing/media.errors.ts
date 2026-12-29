@@ -13,3 +13,14 @@ export class MediaThumbnailError extends Error {
     this.name = 'MediaThumbnailError';
   }
 }
+
+/**
+ * ffprobe/ffmpeg did not finish in time (e.g. a stalled read from the
+ * storage). Not a content error: the job is retried.
+ */
+export class MediaTimeoutError extends Error {
+  constructor(command: string, timeoutMs: number) {
+    super(`${command} did not finish within ${timeoutMs} ms`);
+    this.name = 'MediaTimeoutError';
+  }
+}
