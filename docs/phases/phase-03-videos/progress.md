@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 10/14 completed
+**SIs:** 11/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -119,9 +119,18 @@
   - O `AppModule` não importa o `VideoProcessingModule` (verificado por grep). A compilação do `AppModule` sem o processor é garantida por construção; não há teste dedicado.
 
 ### SI-03.8.3 — Infra: entrypoint do worker e container `video-worker`
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 3 passing (`worker.module.integration-spec.ts`); `tsc --noEmit` exit 0; eslint sem erros nos arquivos do SI. ACs verificados à mão: `video-worker` no ar sem porta; upload MP4 concluído pelo `VideosService` (contexto do `AppModule` no `nestjs-api`) chegou a `ready` (10 s, 1280×720, thumbnail), consumido só pelo `video-worker`; `docker compose stop video-worker` loga `Video worker stopped (SIGTERM)` e sai com 143; rodar `video-processing.processor.integration-spec.ts` com o worker no ar não acrescenta nenhuma linha ao log dele. `npm run build` gera `dist/main.js` e `dist/worker.js`
+- **Observations:**
+  - **`dist-worker/` em dev (fora do plano):** o `nest start --watch` apaga e recompila o `outDir` a cada start, então o worker e o `nestjs-api`, que compartilham o volume, apagariam o `dist/` um do outro. O `start:worker:dev` usa `--path tsconfig.worker.json` (estende o `tsconfig.build.json`, `outDir: ./dist-worker`, `declaration: false`), e `/dist-worker` foi adicionado ao `.gitignore`. Montar um volume anônimo em `dist/` não funciona: o `rmdir` do ponto de montagem falha com `EBUSY`. O `npm run build` e o `start:worker:prod` continuam em `dist/`.
+  - **Sinais (fora do plano):** o `nest start --watch` morre no SIGTERM sem repassá-lo ao node do worker, que era morto com SIGKILL quando o container caía (exit 1, sem shutdown hooks). O serviço passou a usar `init: true` + `TINI_KILL_PROCESS_GROUP=1`, para que o SIGTERM chegue ao grupo de processos inteiro. Resta uma corrida: o tini sai quando o `npm` sai, então um job longo ainda em execução pode ser cortado no meio do `close`. Nesse caso o job não fica em `active` indefinidamente, porque a checagem de jobs travados do BullMQ o devolve a `wait` quando o worker volta (não exercitado: o processamento da fixture leva cerca de 1 s). Em produção (`node dist/worker`, sem o CLI), o problema não existe.
+  - `WorkerModule` importa `UsersModule` (fora do plano): o `autoLoadEntities` só registra entidades com `forFeature`, e a relação inversa `Channel#user` exige a metadata de `User`. Sem isso o worker não sobe (`Entity metadata for Channel#user was not found`). Na API, o `User` chega pelo `AuthModule`. O `video-processing.module.spec.ts` não pegava o problema porque passa a lista explícita de entidades.
+  - Além da factory do TypeORM (`src/database/typeorm-options.ts`), as opções do `ConfigModule.forRoot` foram extraídas para `src/config/config-module.options.ts`, compartilhadas pelo `AppModule` e pelo `WorkerModule`, para que os dois entrypoints validem o mesmo contrato de env.
+  - `WorkerModule` implementa `OnApplicationShutdown` só para logar `Video worker stopped (<signal>)`, o que torna o encerramento observável no log.
+  - Incidente durante o SI: um `tsconfig.worker.json` truncado (sem `outDir`) fez o watcher emitir 129 `.js`/`.map`/`.d.ts` dentro de `src/` e `test/` e apagar o `dist/` da API. Os arquivos gerados (todos não versionados) foram removidos e o `dist/` foi reconstruído com `npm run build`.
+  - A verificação manual criou 2 vídeos `ready` no banco/bucket de dev (`CxCA44dlahQ`, `G8HUNZEpMjE`) no canal do primeiro usuário de `channels`.
+  - `nestjs-project/http/` (fixtures + `upload-happy-path.http`) apareceu como não versionado durante a sessão; não foi criado nem tocado por este SI.
+  - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.9 — Endpoint GET /videos/:code (URL única pública)
 - **Status:** pending

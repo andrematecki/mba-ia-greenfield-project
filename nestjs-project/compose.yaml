@@ -17,6 +17,31 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  # Consumer da fila `video-processing`: mesmo codebase e imagem da API, segundo
+  # entrypoint (src/worker.ts). Sem portas — não tem servidor HTTP. Em dev compila
+  # para dist-worker/ (tsconfig.worker.json), para não apagar o dist/ do nestjs-api.
+  video-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: ["npm", "run", "start:worker:dev"]
+    # O `nest start --watch` não repassa SIGTERM ao processo filho do worker. Com
+    # init (tini) matando o grupo de processos, o SIGTERM do `docker compose stop`
+    # chega ao node do worker e os shutdown hooks fecham o worker do BullMQ.
+    init: true
+    environment:
+      - TINI_KILL_PROCESS_GROUP=1
+    volumes:
+      - .:/home/node/app
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
   db:
     image: postgres:17
     ports:

@@ -41,6 +41,19 @@ Services:
 - `valkey` — Valkey 9.2 (BullMQ queue backend), port `6379`, started with `--maxmemory-policy noeviction` (required by BullMQ)
 - `minio` — S3-compatible object storage, ports `9000` (API) / `9001` (console), root user/password `streamtube` / `streamtube-secret`; CORS is server-wide (MinIO has no per-bucket CORS), restricted to the frontend origin via `MINIO_API_CORS_ALLOW_ORIGIN`, and the server already exposes `ETag`
 - `minio-init` — one-shot that creates the private buckets `streamtube` (dev) and `streamtube-test` (tests) idempotently, then exits `0`; `nestjs-api` waits for it
+- `video-worker` — consumer of the `video-processing` queue (ffprobe + thumbnail). Same image, source volume and codebase as `nestjs-api`, second entrypoint `src/worker.ts` (`WorkerModule`, standalone application context — no HTTP server, no ports). It starts automatically with `docker compose up -d` and runs `npm run start:worker:dev` (watch mode). In dev it compiles to `dist-worker/` (`tsconfig.worker.json`, git-ignored) so its watcher never deletes the API's `dist/`; `npm run build` still emits both `dist/main.js` and `dist/worker.js`. It waits for `db`, `valkey` and `minio-init`
+
+### Video worker
+
+```bash
+docker compose logs -f video-worker     # follow job processing logs
+docker compose restart video-worker     # restart after changing env vars
+docker compose stop video-worker        # graceful stop: SIGTERM → shutdown hooks close the BullMQ worker
+```
+
+`nest start --watch` does not forward signals to the worker's node process, so the service runs with `init: true` and `TINI_KILL_PROCESS_GROUP=1`: `docker compose stop` sends SIGTERM to the whole process group. In dev the log line `Video worker stopped (SIGTERM)` is **not guaranteed**: tini exits as soon as `npm` (the watch CLI) dies, which can tear the container down before the worker finishes closing (observed in most stops). In production (`node dist/worker`, no CLI) the shutdown hooks always run. Either way a job still running when the container is torn down is not lost: BullMQ's stalled-job check moves it back to `wait` when the worker starts again, and the processor's `processing_status` guard keeps it idempotent.
+
+The worker reads `.env`, so it only consumes jobs under the dev `QUEUE_PREFIX`. Test suites use the distinct prefix from `.env.test` (and run the processor in-process when they need it), so **jobs published by the tests never reach `video-worker`** and never show up in its logs. Conversely, the API (`AppModule`) never imports `VideoProcessingModule`: in dev, a completed upload is processed only when `video-worker` is running.
 
 ### Third-party images pinned by digest
 
