@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 8/14 completed
+**SIs:** 9/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -95,9 +95,15 @@
   - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.8.1 — Criar `MediaService` (ffprobe + thumbnail via ffmpeg)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 25 passing (`media-format.spec.ts` + `media.service.integration-spec.ts`, ffmpeg real + MinIO real); `tsc --noEmit` exit 0; eslint sem erros nos arquivos do SI
+- **Observations:**
+  - O ffprobe informa a família de demuxers em `format_name` (`mov,mp4,m4a,3gp,3g2,mj2` para MP4, `matroska,webm` para WebM). Por isso `isSupportedMedia` testa se `mp4`/`webm` está nessa lista. Na prática, um `.mov` com H.264+AAC passa como MP4, e um `.mkv` com VP9+Opus passa como WebM. A lista fechada de codecs continua valendo.
+  - `durationSeconds` é `number | null`: vem do `format.duration`, ou da duração do stream de vídeo quando ela falta. WebM gravado por `MediaRecorder` não declara duração, e a coluna `duration_seconds` já é nullable. `extractThumbnail` aceita `null`; nesse caso o offset é 0.
+  - O offset do thumbnail é `min(THUMBNAIL_OFFSET_SECONDS = 5, duração / 2)`. `THUMBNAIL_CANDIDATE_FRAMES = 30`: o filtro `thumbnail` guarda os frames antes do `scale`, então N limita a memória. Também adicionei `THUMBNAIL_WIDTH = 1280` às constantes. Num vídeo curto, o filtro devolve o melhor frame do lote parcial quando o vídeo acaba (verificado com a fixture de 3 s).
+  - `MediaProbeError`/`MediaThumbnailError` ficam em `src/video-processing/media.errors.ts` e estendem `Error`, seguindo o padrão de `storage.errors.ts`. A falha ao iniciar o processo (`spawn` com `ENOENT`) também é convertida nesses erros, com o erro original em `cause`. O stderr entra na mensagem, truncado em 2000 caracteres.
+  - Já existe um `src/videos/video-processing.constants.ts` (nome da fila e opções do job). As constantes de thumbnail ficaram no novo `src/video-processing/video-processing.constants.ts`, como pede o plano. Os dois arquivos têm o mesmo nome em pastas diferentes.
+  - `createVideoFixtures` gera as 4 fixtures em paralelo (3 s, 640×360, a partir de `testsrc2` + `sine`) e as envia ao bucket sob um prefixo por suíte, que o `afterAll` remove. O arquivo corrompido é texto repetido salvo como `.mp4`.
 
 ### SI-03.8.2 — Criar `VideoProcessingProcessor` (consumer do `process-video`)
 - **Status:** pending
