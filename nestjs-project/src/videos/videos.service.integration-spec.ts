@@ -5,12 +5,14 @@ import { DataSource } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { VerificationToken } from '../auth/entities/verification-token.entity';
 import { Channel } from '../channels/entities/channel.entity';
+import queueConfig from '../config/queue.config';
 import storageConfig from '../config/storage.config';
 import uploadConfig from '../config/upload.config';
 import {
   cleanAllTables,
   createTestDataSource,
 } from '../test/create-test-data-source';
+import { QueueModule } from '../queue/queue.module';
 import { clearTestBucket } from '../test/minio';
 import { User } from '../users/entities/user.entity';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
@@ -34,9 +36,10 @@ describe('VideosService.createDraft (integration)', () => {
       imports: [
         ConfigModule.forRoot({
           isGlobal: true,
-          load: [storageConfig, uploadConfig],
+          load: [storageConfig, uploadConfig, queueConfig],
         }),
         TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        QueueModule,
         VideosModule,
       ],
     }).compile();
@@ -111,9 +114,10 @@ describe('VideosService.getUploadState (integration)', () => {
       imports: [
         ConfigModule.forRoot({
           isGlobal: true,
-          load: [storageConfig, uploadConfig],
+          load: [storageConfig, uploadConfig, queueConfig],
         }),
         TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        QueueModule,
         VideosModule,
       ],
     })

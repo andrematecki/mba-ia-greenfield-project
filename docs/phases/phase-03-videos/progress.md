@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 6/14 completed
+**SIs:** 7/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -70,9 +70,16 @@
   - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.7.1 — Infra: `QueueModule` e fila `video-processing`
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 7 passing (`queue.module.integration-spec.ts` 3, `videos.module.spec.ts` 1, `videos.service.integration-spec.ts` 3); `tsc --noEmit` exit 0; eslint sem erros nos arquivos do SI. Nenhuma chave sob `streamtube-test:*` sobra após a suíte, e as chaves sob `streamtube:*` são as mesmas antes e depois
+- **Observations:**
+  - **Dependência fora do plano:** no BullMQ 6, o `ioredis` passou a ser peer opcional e não vem mais instalado junto (per context7 /taskforcesh/bullmq). Com `connection: { host, port }`, o BullMQ usa o ioredis por padrão, então instalei `ioredis@^6.2.0`, a versão atual (o peer pede `>=5`). O teste de integração também usa esse client para listar as chaves no Valkey: no v6, `Queue.client` saiu da API pública da `Queue`.
+  - **Jest e ESM:** o `@nestjs/bullmq` 12 (e o `@nestjs/bull-shared`) é distribuído só como ESM (`"type": "module"`). Em runtime funciona, porque o Node 25 do container faz `require(esm)` (verificado). O runtime CommonJS do Jest, porém, não carrega o pacote. Por isso, `package.json` (jest) e `test/jest-e2e.json` passaram a ter `transformIgnorePatterns` liberando os dois pacotes e `allowJs` no transform do ts-jest, seguindo o padrão documentado pelo ts-jest para pacotes ESM-only. Assim o plano continua em `@nestjs/bullmq@^12.0.2`.
+  - Os ranges que o `npm install` gravou (`^12.1.0`, `^6.9.3`) foram ajustados para os do plano (`^12.0.2`, `^6.9.0`). O lock resolve 12.1.0 e 6.9.3.
+  - `BullModule.registerQueue` depende da config compartilhada do `forRootAsync`. Por isso o `videos.service.integration-spec.ts` (SI-03.5/03.6) passou a importar `QueueModule` e carregar `queueConfig` no setup do módulo de teste. Nenhuma asserção mudou.
+  - Novo helper `src/test/queue.ts` (`obliterateTestQueue`): recusa limpar uma fila cujo prefixo não termine em `-test`, como o `clearTestBucket` faz com o bucket do MinIO.
+  - O `QueueModule` não exporta nada: o `forRootAsync` do `@nestjs/bullmq` já é global. O módulo foi importado no `AppModule` antes do `AuthModule` e do `VideosModule`.
+  - A chave de dev `streamtube:video-processing:meta` já existia antes da primeira execução dos testes, que falhou no carregamento sem rodar nenhum teste. Provavelmente veio do `nestjs-api` em dev recarregando o `AppModule` com a fila. Ela não é criada pelos testes, já que a contagem antes e depois da suíte não muda.
 
 ### SI-03.7.2 — Endpoint POST /videos/:code/upload/complete (conclusão + enqueue)
 - **Status:** pending
