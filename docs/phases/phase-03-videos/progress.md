@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 7/14 completed
+**SIs:** 8/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -82,9 +82,17 @@
   - A chave de dev `streamtube:video-processing:meta` já existia antes da primeira execução dos testes, que falhou no carregamento sem rodar nenhum teste. Provavelmente veio do `nestjs-api` em dev recarregando o `AppModule` com a fila. Ela não é criada pelos testes, já que a contagem antes e depois da suíte não muda.
 
 ### SI-03.7.2 — Endpoint POST /videos/:code/upload/complete (conclusão + enqueue)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 49 passing (`videos.service.spec.ts` + `videos.service.integration-spec.ts` 41, com os casos antigos; e2e `test/videos-upload-complete.e2e-spec.ts` com os 8 cenários do spec); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - **Checagem de domínio fora do plano:** o S3 e o MinIO aceitam `CompleteMultipartUpload` com qualquer subconjunto crescente de partes. Omitir uma parte geraria um objeto menor e cairia em `UPLOAD_SIZE_MISMATCH` (com o objeto removido e o vídeo em `failed`), e não em `UPLOAD_INCOMPLETE` com o vídeo em `draft`, como pedem o AC #4 e o Error Catalog ("parte ausente"). Por isso o `completeUpload` exige que a lista cubra exatamente `1..part_count` antes de chamar o storage. O `part_count` é calculado com o `UPLOAD_PART_SIZE_BYTES` atual, então uma mudança dessa env entre o pré-cadastro e a conclusão quebraria uploads em andamento.
+  - Se o `UPDATE ... WHERE processing_status = 'draft'` não afetar linha (conclusão concorrente), o service relê o vídeo: em `processing`, reenfileira (o `jobId` deduplica); em outro status, lança `UPLOAD_ALREADY_COMPLETED`.
+  - Um `draft` com `upload_id` nulo (estado que não deveria existir) pula o `CompleteMultipartUpload` e vai direto ao `HeadObject`.
+  - A divergência de tamanho também zera `upload_id` ao gravar `failed` + `SIZE_MISMATCH`.
+  - As duas `describe` unitárias já existentes ganharam o provider `getQueueToken(VIDEO_PROCESSING_QUEUE)`, porque o `VideosService` agora injeta a fila.
+  - Os DTOs de resposta seguem o padrão dos irmãos (`create-video-response.dto.ts`): sem `@ApiProperty`, com o schema inferido pelo plugin do Swagger (o `dtoFileNameSuffix` inclui `.dto.ts`).
+  - Os warnings `no-unsafe-*` sobre `res.body` no e2e seguem o padrão dos outros e2e.
+  - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.8.1 — Criar `MediaService` (ffprobe + thumbnail via ffmpeg)
 - **Status:** pending

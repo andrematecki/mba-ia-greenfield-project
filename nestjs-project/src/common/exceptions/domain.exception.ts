@@ -84,3 +84,33 @@ export class VideoAccessDeniedException extends DomainException {
     );
   }
 }
+
+export class UploadAlreadyCompletedException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_ALREADY_COMPLETED',
+      409,
+      'The upload of this video has already been completed',
+    );
+  }
+}
+
+export class UploadIncompleteException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_INCOMPLETE',
+      422,
+      'The storage rejected the list of parts: a part is missing, has an invalid ETag or is below the minimum size',
+    );
+  }
+}
+
+export class UploadSizeMismatchException extends DomainException {
+  constructor(expectedBytes: number, actualBytes: number) {
+    super(
+      'UPLOAD_SIZE_MISMATCH',
+      422,
+      `Uploaded file has ${actualBytes} bytes but ${expectedBytes} bytes were declared`,
+    );
+  }
+}

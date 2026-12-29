@@ -1,23 +1,40 @@
 import { randomUUID } from 'crypto';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import type { ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { Queue } from 'bullmq';
 import { QueryFailedError, Repository } from 'typeorm';
 import { ChannelsService } from '../channels/channels.service';
 import {
   UnsupportedVideoFormatException,
+  UploadAlreadyCompletedException,
+  UploadIncompleteException,
+  UploadSizeMismatchException,
   UploadTooLargeException,
   VideoAccessDeniedException,
   VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
 import uploadConfig from '../config/upload.config';
+import {
+  StorageInvalidPartsError,
+  StorageNoSuchUploadError,
+} from '../storage/storage.errors';
 import { videoOriginalKey } from '../storage/storage.keys';
 import { StorageService } from '../storage/storage.service';
+import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
+import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { UploadStateResponseDto } from './dto/upload-state-response.dto';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
 import { generateVideoCode, VIDEO_CODE_PATTERN } from './video-code.util';
+import {
+  PROCESS_VIDEO_JOB,
+  PROCESS_VIDEO_JOB_OPTIONS,
+  VIDEO_PROCESSING_QUEUE,
+  type ProcessVideoJobData,
+} from './video-processing.constants';
 
 // Closed list of accepted formats: extension → the only MIME it may declare.
 const MIME_BY_EXTENSION: Record<string, string> = {
@@ -28,6 +45,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const TITLE_MAX_LENGTH = 100;
 const MAX_CODE_ATTEMPTS = 5;
 const PG_UNIQUE_VIOLATION = '23505';
+const SIZE_MISMATCH_FAILURE_REASON = 'SIZE_MISMATCH';
 
 // TypeORM copies the pg driver error fields (code, detail) onto QueryFailedError.
 interface PgErrorFields {
@@ -63,6 +81,8 @@ export class VideosService {
     private readonly storageService: StorageService,
     @Inject(uploadConfig.KEY)
     private readonly upload: ConfigType<typeof uploadConfig>,
+    @InjectQueue(VIDEO_PROCESSING_QUEUE)
+    private readonly processingQueue: Queue<ProcessVideoJobData>,
   ) {}
 
   async createDraft(
@@ -221,6 +241,115 @@ export class VideosService {
         })),
       },
     };
+  }
+
+  /**
+   * Completes the multipart upload, checks the real size and moves the video
+   * to `processing`, publishing the job only after that update commits.
+   * Idempotent while `processing` (re-enqueues with the same `jobId`), and a
+   * draft whose multipart was already completed in the storage (interrupted
+   * completion) is reconciled through `HeadObject`.
+   */
+  async completeUpload(
+    code: string,
+    userId: string,
+    dto: CompleteUploadDto,
+  ): Promise<CompleteUploadResponseDto> {
+    const video = await this.findOwnedByCode(code, userId);
+
+    if (video.processing_status === VideoProcessingStatus.DRAFT) {
+      await this.assembleUpload(video, dto);
+      const moved = await this.videos.update(
+        { id: video.id, processing_status: VideoProcessingStatus.DRAFT },
+        {
+          processing_status: VideoProcessingStatus.PROCESSING,
+          upload_id: null,
+        },
+      );
+      if (!moved.affected) {
+        // A concurrent completion changed the status first.
+        await this.assertStillProcessing(video.id);
+      }
+    } else if (video.processing_status !== VideoProcessingStatus.PROCESSING) {
+      throw new UploadAlreadyCompletedException();
+    }
+
+    await this.enqueueProcessing(video.id);
+    return { code: video.code, processing_status: 'processing' };
+  }
+
+  /**
+   * Turns the uploaded parts into the final object and checks its size. On a
+   * size mismatch the object is deleted and the video marked `failed`.
+   */
+  private async assembleUpload(
+    video: Video,
+    dto: CompleteUploadDto,
+  ): Promise<void> {
+    // S3 assembles any ascending subset of parts, so a missing part would only
+    // surface later as a size mismatch: require exactly parts 1..part_count.
+    const partCount = this.partCountFor(video.size_bytes);
+    const listed = new Set(dto.parts.map((part) => part.part_number));
+    if (
+      listed.size !== partCount ||
+      dto.parts.some((part) => part.part_number > partCount)
+    ) {
+      throw new UploadIncompleteException();
+    }
+
+    if (video.upload_id) {
+      try {
+        await this.storageService.completeMultipartUpload(
+          video.storage_key,
+          video.upload_id,
+          dto.parts.map((part) => ({
+            partNumber: part.part_number,
+            etag: part.etag,
+          })),
+        );
+      } catch (err) {
+        if (err instanceof StorageInvalidPartsError) {
+          throw new UploadIncompleteException();
+        }
+        // NoSuchUpload: the multipart may already be completed; the HeadObject
+        // below decides.
+        if (!(err instanceof StorageNoSuchUploadError)) {
+          throw err;
+        }
+      }
+    }
+
+    const head = await this.storageService.headObject(video.storage_key);
+    if (!head) {
+      throw new UploadIncompleteException();
+    }
+    if (head.sizeBytes !== video.size_bytes) {
+      await this.storageService.deleteObject(video.storage_key);
+      await this.videos.update(
+        { id: video.id },
+        {
+          processing_status: VideoProcessingStatus.FAILED,
+          failure_reason: SIZE_MISMATCH_FAILURE_REASON,
+          upload_id: null,
+        },
+      );
+      throw new UploadSizeMismatchException(video.size_bytes, head.sizeBytes);
+    }
+  }
+
+  private async assertStillProcessing(videoId: string): Promise<void> {
+    const current = await this.videos.findOneByOrFail({ id: videoId });
+    if (current.processing_status !== VideoProcessingStatus.PROCESSING) {
+      throw new UploadAlreadyCompletedException();
+    }
+  }
+
+  private async enqueueProcessing(videoId: string): Promise<void> {
+    await this.processingQueue.add(
+      PROCESS_VIDEO_JOB,
+      { videoId },
+      { ...PROCESS_VIDEO_JOB_OPTIONS, jobId: videoId },
+    );
   }
 
   private partCountFor(sizeBytes: number): number {
