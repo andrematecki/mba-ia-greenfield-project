@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 13/14 completed
+**SIs:** 14/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -155,6 +155,10 @@
   - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.11 — Docs: guia de testes com infra real e `openapi.json` atualizado
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 28 passing (`src/openapi-export.integration-spec.ts`, 20 novos para `/videos`)
+- **Observations:**
+  - Além das linhas citadas (`SKILL.md:70`, `services.md:23` e `:168`), `SKILL.md:40` ("Worth testing" citava "local storage uploads") também foi trocado para MinIO, para cumprir o critério de que o guia não prescreva mais storage local.
+  - `npm run openapi:export` alterou apenas `openapi.json`; `src/metadata.ts` não mudou.
+  - **Ajuste na revisão (fora do plano):** o `openapi:export` rodava via `ts-node`, que não aplica o plugin do Swagger, e o `openapi.json` saía com **todos os schemas de DTO vazios** (inclusive os da fase 02). O script passou a `nest build && node dist/openapi-export`: o build aplica o plugin e o documento traz as propriedades de todos os DTOs (18 schemas, incluindo os aninhados). Novo teste no `openapi-export.integration-spec.ts` lê o `openapi.json` versionado e falha se `RegisterDto`, `LoginDto` ou os DTOs de vídeo vierem sem propriedades (o ts-jest também não aplica o plugin, por isso a checagem é no arquivo).
+  - Há mudanças não commitadas fora do escopo do SI (`next-frontend/package-lock.json`, `.DS_Store`, `nestjs-project/api.http`, `nestjs-project/http/`, `nestjs-project/sample.mp4`), que não foram tocadas.

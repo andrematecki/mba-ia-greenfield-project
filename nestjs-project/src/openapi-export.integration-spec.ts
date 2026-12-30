@@ -128,4 +128,118 @@ describe('exportSpec (integration)', () => {
       }
     }
   });
+
+  describe('/videos operations', () => {
+    type Operation = Record<string, unknown>;
+    const apiErrorRef = '#/components/schemas/ApiErrorEnvelope';
+    const videoOperations = [
+      { path: '/videos', method: 'post', authenticated: true },
+      { path: '/videos/{code}/upload', method: 'get', authenticated: true },
+      {
+        path: '/videos/{code}/upload/complete',
+        method: 'post',
+        authenticated: true,
+      },
+      { path: '/videos/{code}', method: 'get', authenticated: false },
+      { path: '/videos/{code}/stream', method: 'get', authenticated: false },
+      { path: '/videos/{code}/download', method: 'get', authenticated: true },
+    ];
+
+    function operationOf(path: string, method: string): Operation {
+      const paths = document.paths as Record<string, Record<string, Operation>>;
+      const operation = paths[path]?.[method];
+      expect(operation).toBeDefined();
+      return operation;
+    }
+
+    it('exposes exactly the six /videos operations', () => {
+      const paths = document.paths as Record<string, Record<string, Operation>>;
+      const exported = Object.entries(paths)
+        .filter(([path]) => path === '/videos' || path.startsWith('/videos/'))
+        .flatMap(([path, methods]) =>
+          Object.keys(methods).map((method) => `${method} ${path}`),
+        )
+        .sort();
+
+      expect(exported).toEqual(
+        videoOperations.map(({ path, method }) => `${method} ${path}`).sort(),
+      );
+    });
+
+    it.each(videoOperations)(
+      '$method $path has a non-empty summary',
+      ({ path, method }) => {
+        const { summary } = operationOf(path, method);
+        expect(typeof summary).toBe('string');
+        expect((summary as string).length).toBeGreaterThan(0);
+      },
+    );
+
+    it.each(videoOperations.filter((op) => op.authenticated))(
+      '$method $path requires access-token',
+      ({ path, method }) => {
+        const security = operationOf(path, method).security as
+          | Array<Record<string, unknown>>
+          | undefined;
+        expect(security?.some((req) => 'access-token' in req)).toBe(true);
+      },
+    );
+
+    it.each(videoOperations.filter((op) => !op.authenticated))(
+      '$method $path is public (no security requirement)',
+      ({ path, method }) => {
+        const security = operationOf(path, method).security as
+          | Array<Record<string, unknown>>
+          | undefined;
+        expect(security ?? []).toEqual([]);
+      },
+    );
+
+    it.each(videoOperations)(
+      '$method $path error responses reference ApiErrorEnvelope',
+      ({ path, method }) => {
+        const responses = operationOf(path, method).responses as Record<
+          string,
+          { content?: Record<string, { schema?: Record<string, unknown> }> }
+        >;
+        const errorStatuses = Object.keys(responses).filter(
+          (status) => Number(status) >= 400,
+        );
+
+        expect(errorStatuses.length).toBeGreaterThan(0);
+        for (const status of errorStatuses) {
+          expect(
+            responses[status].content?.['application/json']?.schema?.['$ref'],
+          ).toBe(apiErrorRef);
+        }
+      },
+    );
+  });
+});
+
+// The Swagger CLI plugin only runs in `nest build` (ts-jest does not apply it),
+// so DTO schemas are asserted on the versioned file that `npm run
+// openapi:export` writes from the compiled build.
+describe('versioned openapi.json', () => {
+  const versioned = JSON.parse(
+    readFileSync(join(__dirname, '..', 'openapi.json'), 'utf-8'),
+  ) as { components: { schemas: Record<string, { properties?: object }> } };
+
+  it.each([
+    'RegisterDto',
+    'LoginDto',
+    'CreateVideoDto',
+    'CreateVideoResponseDto',
+    'UploadStateResponseDto',
+    'CompleteUploadDto',
+    'CompleteUploadResponseDto',
+    'VideoResponseDto',
+  ])(
+    'documents the properties of %s (generated with the Swagger plugin)',
+    (name) => {
+      const schema = versioned.components.schemas[name];
+      expect(schema).toBeDefined();
+      expect(Object.keys(schema.properties ?? {}).length).toBeGreaterThan(0);
+    },
+  );
 });
