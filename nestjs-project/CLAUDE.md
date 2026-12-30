@@ -179,6 +179,53 @@ NestJS with standard module structure. Source lives in `src/`, compiled output i
 - Each domain feature gets its own module (e.g., `UsersModule`, `VideosModule`) registered in `AppModule`
 - Controllers handle HTTP routing; Services hold business logic; both are scoped to their module
 
+## Videos (phase 03)
+
+Plan and specs: `docs/phases/phase-03-videos/phase-03-videos.md`; decisions: `docs/decisions/technical-decisions-phase-03-videos.md`.
+
+**Video bytes never pass through the API.** The API issues pre-signed S3 URLs; the client uploads parts straight to MinIO (multipart) and plays/downloads straight from it. The API only records metadata and publishes a job; `video-worker` does the media work.
+
+### Modules
+
+| Path | Responsibility |
+|---|---|
+| `src/videos/` | `VideosModule`: `videos` entity (`Video`, owned by a `Channel`), controller, service (pre-registration, upload state, completion, public/stream/download URLs), public code generator (`video-code.util.ts`) |
+| `src/storage/` | `StorageService` over AWS SDK v3: multipart, `headObject`, pre-signed GET/PUT with an `internal` signer (`S3_ENDPOINT`, inside Docker) and a `public` signer (`S3_PUBLIC_ENDPOINT`, URLs handed to the browser); object keys in `storage.keys.ts` (`videos/{id}/original.{ext}`, `videos/{id}/thumbnail.jpg`) |
+| `src/queue/` | `QueueModule`: BullMQ connection to Valkey (`QUEUE_HOST`, `QUEUE_PORT`, `QUEUE_PREFIX`) |
+| `src/video-processing/` | `VideoProcessingModule`: `process-video` processor, `MediaService` (ffprobe/ffmpeg via `spawn`, no shell, 5-min timeout), real-format check. Imported only by `WorkerModule`, never by `AppModule` |
+| `src/worker/`, `src/worker.ts` | Worker entrypoint (standalone application context, no HTTP) |
+
+Migration: `src/database/migrations/1798251770215-CreateVideos.ts`.
+
+### Endpoints
+
+| Route | Access | Behavior |
+|---|---|---|
+| `POST /videos` | owner (JWT) | Pre-registers the video as `draft` (MP4/WebM, up to `UPLOAD_MAX_BYTES`), opens the multipart upload and returns the part URLs |
+| `GET /videos/:code/upload` | owner | Upload state for resuming: parts already received + new URLs only for the missing ones |
+| `POST /videos/:code/upload/complete` | owner | Completes the multipart, checks the stored size, moves to `processing` and enqueues the job (`202`) |
+| `GET /videos/:code` | public (`@Public()`) | Public representation, `ready` videos only, with a pre-signed `thumbnail_url` |
+| `GET /videos/:code/stream` | public | `302` to a pre-signed GET of the original (`Cache-Control: no-store`); the storage serves `Range` (`206`) |
+| `GET /videos/:code/download` | owner, any status but `draft` | `302` to a pre-signed GET with `Content-Disposition: attachment; filename="<original>"` |
+
+`:code` is the 11-char public code (`[A-Za-z0-9_-]{11}`). On public routes an invalid code, an unknown code and a video that is not `ready` all return the same `404 VIDEO_NOT_FOUND`. Owner routes return `403 VIDEO_ACCESS_DENIED` for another channel's video.
+
+### Status lifecycle
+
+`draft` → (`complete`) → `processing` → `ready` | `failed`, stored in `processing_status`; `failed` carries `failure_reason`:
+
+- `SIZE_MISMATCH` — set by the API on completion when the stored object size differs from the declared one (the object is removed).
+- `UNSUPPORTED_FORMAT`, `PROBE_FAILED`, `THUMBNAIL_FAILED` — permanent content errors found by the worker (`UnrecoverableError`, no retries).
+- `PROCESSING_ERROR` — transient errors that exhausted the retries (`attempts: 3`, exponential backoff).
+
+Jobs use `jobId = videoId` and the processor only acts on videos still in `processing`, so redelivery is idempotent. On success the worker stores duration, dimensions, codecs and a JPEG thumbnail.
+
+### Configuration
+
+`S3_*` (storage endpoints, credentials, bucket), `UPLOAD_MAX_BYTES`, `UPLOAD_PART_SIZE_BYTES`, `UPLOAD_URL_TTL_SECONDS` (part URLs), `VIDEO_URL_TTL_SECONDS` (thumbnail/stream/download URLs) and `QUEUE_*`. See `.env.example`; `.env.test` overrides the bucket, the queue prefix, the public endpoint and the URL TTL for the tests.
+
+`npm run openapi:export` builds first (`nest build`) so the Swagger CLI plugin fills the DTO schemas of `openapi.json`.
+
 ## Code Conventions
 
 - **TypeScript:** `nodenext` module resolution, `ES2023` target, `strictNullChecks` on, `noImplicitAny` off
