@@ -15,6 +15,7 @@ import {
   VideoAccessDeniedException,
   VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
+import storageConfig from '../config/storage.config';
 import uploadConfig from '../config/upload.config';
 import {
   StorageInvalidPartsError,
@@ -27,6 +28,7 @@ import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { UploadStateResponseDto } from './dto/upload-state-response.dto';
+import { VideoResponseDto } from './dto/video-response.dto';
 import { Video, VideoProcessingStatus } from './entities/video.entity';
 import { generateVideoCode, VIDEO_CODE_PATTERN } from './video-code.util';
 import { VideoFailureReason } from './video-failure-reason';
@@ -92,6 +94,8 @@ export class VideosService {
     private readonly storageService: StorageService,
     @Inject(uploadConfig.KEY)
     private readonly upload: ConfigType<typeof uploadConfig>,
+    @Inject(storageConfig.KEY)
+    private readonly storage: ConfigType<typeof storageConfig>,
     @InjectQueue(VIDEO_PROCESSING_QUEUE)
     private readonly processingQueue: Queue<ProcessVideoJobData>,
   ) {}
@@ -192,6 +196,43 @@ export class VideosService {
       throw new VideoAccessDeniedException();
     }
     return video;
+  }
+
+  /**
+   * Loads a video for a public route. An invalid code format, an unknown code
+   * and a video that is not `ready` all raise VIDEO_NOT_FOUND, so the caller
+   * cannot tell the cases apart.
+   */
+  async findPublicByCode(code: string): Promise<Video> {
+    if (!VIDEO_CODE_PATTERN.test(code)) {
+      throw new VideoNotFoundException();
+    }
+    const video = await this.videos.findOneBy({ code });
+    if (!video || video.processing_status !== VideoProcessingStatus.READY) {
+      throw new VideoNotFoundException();
+    }
+    return video;
+  }
+
+  async getPublicVideo(code: string): Promise<VideoResponseDto> {
+    const video = await this.findPublicByCode(code);
+    // markReady always records these together with the `ready` status.
+    if (!video.thumbnail_key || video.width === null || video.height === null) {
+      throw new Error(`Ready video ${video.id} has no processing metadata`);
+    }
+    const thumbnailUrl = await this.storageService.presignGetObject(
+      video.thumbnail_key,
+      { signer: 'public', ttlSeconds: this.storage.videoUrlTtlSeconds },
+    );
+    return {
+      code: video.code,
+      title: video.title,
+      duration_seconds: video.duration_seconds,
+      width: video.width,
+      height: video.height,
+      thumbnail_url: thumbnailUrl,
+      created_at: video.created_at.toISOString(),
+    };
   }
 
   findById(id: string): Promise<Video | null> {

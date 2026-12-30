@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 11/14 completed
+**SIs:** 12/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -133,9 +133,16 @@
   - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.9 — Endpoint GET /videos/:code (URL única pública)
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 65 passing (`videos.service.spec.ts` + `videos.service.integration-spec.ts` + `videos.module.spec.ts` 60, com os casos antigos; e2e `test/videos-public.e2e-spec.ts` com os 5 cenários do spec); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - `findPublicByCode` busca só por `code` e checa `processing_status !== ready` no código, em vez de filtrar no `WHERE`. O resultado é o mesmo, mas assim o teste unitário cobre cada status ≠ `ready`, como pede a tabela de testes do SI.
+  - `duration_seconds` sai como `number | null` no `VideoResponseDto` (o contrato diz `number`). A coluna é nullable e um WebM sem duração declarada chega a `ready` com `null` (SI-03.8.1).
+  - Um vídeo `ready` sem `thumbnail_key`, `width` ou `height` lança um `Error` genérico (500). O `markReady` grava esses campos junto com o status, então esse estado não deveria existir.
+  - O `VideosService` passou a injetar `storageConfig.KEY`. Os três `describe` unitários já existentes ganharam esse provider; nenhuma asserção mudou.
+  - O `VideoResponseDto` não tem `@ApiProperty`, seguindo os DTOs de resposta irmãos (schema inferido pelo plugin do Swagger), embora `.claude/rules/nestjs-dtos.md` peça `@ApiProperty` em DTOs de resposta. Alinhar esses DTOs com a regra é um follow-up fora de escopo.
+  - O e2e leva o vídeo a `ready` via `DataSource` e grava um JPEG mínimo no bucket de teste (não roda o worker). O cenário de expiração espera `VIDEO_URL_TTL_SECONDS + 1` s (3 s) contra o MinIO real.
+  - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.10 — Endpoints GET /videos/:code/stream e GET /videos/:code/download
 - **Status:** pending

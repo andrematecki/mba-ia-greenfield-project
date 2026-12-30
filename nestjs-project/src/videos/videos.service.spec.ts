@@ -13,6 +13,7 @@ import {
   VideoAccessDeniedException,
   VideoNotFoundException,
 } from '../common/exceptions/domain.exception';
+import storageConfig from '../config/storage.config';
 import uploadConfig from '../config/upload.config';
 import {
   StorageInvalidPartsError,
@@ -33,6 +34,7 @@ const upload = {
   partSizeBytes: 8 * MIB,
   urlTtlSeconds: 600,
 };
+const storageSettings = { videoUrlTtlSeconds: 42 };
 
 function codeCollision(): QueryFailedError {
   const err = new QueryFailedError('INSERT', [], new Error('duplicate'));
@@ -88,6 +90,7 @@ describe('VideosService — createDraft', () => {
         { provide: StorageService, useValue: storage },
         { provide: ChannelsService, useValue: channels },
         { provide: uploadConfig.KEY, useValue: upload },
+        { provide: storageConfig.KEY, useValue: storageSettings },
         { provide: getQueueToken(VIDEO_PROCESSING_QUEUE), useValue: {} },
       ],
     }).compile();
@@ -295,6 +298,7 @@ describe('VideosService — findOwnedByCode / getUploadState', () => {
         { provide: StorageService, useValue: storage },
         { provide: ChannelsService, useValue: channels },
         { provide: uploadConfig.KEY, useValue: upload },
+        { provide: storageConfig.KEY, useValue: storageSettings },
         { provide: getQueueToken(VIDEO_PROCESSING_QUEUE), useValue: {} },
       ],
     }).compile();
@@ -476,6 +480,7 @@ describe('VideosService — completeUpload', () => {
           },
         },
         { provide: uploadConfig.KEY, useValue: upload },
+        { provide: storageConfig.KEY, useValue: storageSettings },
         { provide: getQueueToken(VIDEO_PROCESSING_QUEUE), useValue: queue },
       ],
     }).compile();
@@ -653,5 +658,114 @@ describe('VideosService — completeUpload', () => {
       service.completeUpload(CODE, 'user-1', dto),
     ).rejects.toBeInstanceOf(UploadAlreadyCompletedException);
     expect(queue.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('VideosService — findPublicByCode / getPublicVideo', () => {
+  const CODE = 'AbCdEfGhIjK';
+  const CREATED_AT = new Date('2026-12-20T10:00:00.000Z');
+  let service: VideosService;
+  let repo: jest.Mocked<Pick<Repository<Video>, 'findOneBy'>>;
+  let storage: jest.Mocked<Pick<StorageService, 'presignGetObject'>>;
+
+  function ready(overrides: Partial<Video> = {}): Video {
+    return {
+      id: 'video-1',
+      code: CODE,
+      channel_id: 'channel-1',
+      title: 'My video',
+      processing_status: VideoProcessingStatus.READY,
+      storage_key: 'videos/video-1/original.mp4',
+      upload_id: null,
+      thumbnail_key: 'videos/video-1/thumbnail.jpg',
+      duration_seconds: 10.5,
+      width: 1280,
+      height: 720,
+      created_at: CREATED_AT,
+      ...overrides,
+    } as Video;
+  }
+
+  beforeEach(async () => {
+    repo = { findOneBy: jest.fn().mockResolvedValue(ready()) };
+    storage = {
+      presignGetObject: jest
+        .fn()
+        .mockResolvedValue('http://storage/thumbnail?signed'),
+    };
+
+    const module = await Test.createTestingModule({
+      providers: [
+        VideosService,
+        { provide: getRepositoryToken(Video), useValue: repo },
+        { provide: StorageService, useValue: storage },
+        { provide: ChannelsService, useValue: {} },
+        { provide: uploadConfig.KEY, useValue: upload },
+        { provide: storageConfig.KEY, useValue: storageSettings },
+        { provide: getQueueToken(VIDEO_PROCESSING_QUEUE), useValue: {} },
+      ],
+    }).compile();
+
+    service = module.get(VideosService);
+  });
+
+  it('should reject an invalid code format without querying the database', async () => {
+    await expect(service.findPublicByCode('x')).rejects.toBeInstanceOf(
+      VideoNotFoundException,
+    );
+    expect(repo.findOneBy).not.toHaveBeenCalled();
+  });
+
+  it('should raise VIDEO_NOT_FOUND for an unknown code', async () => {
+    repo.findOneBy.mockResolvedValue(null);
+
+    await expect(service.findPublicByCode(CODE)).rejects.toBeInstanceOf(
+      VideoNotFoundException,
+    );
+  });
+
+  it.each([
+    VideoProcessingStatus.DRAFT,
+    VideoProcessingStatus.PROCESSING,
+    VideoProcessingStatus.FAILED,
+  ])('should raise VIDEO_NOT_FOUND for a %s video', async (status) => {
+    repo.findOneBy.mockResolvedValue(ready({ processing_status: status }));
+
+    await expect(service.getPublicVideo(CODE)).rejects.toBeInstanceOf(
+      VideoNotFoundException,
+    );
+    expect(storage.presignGetObject).not.toHaveBeenCalled();
+  });
+
+  it('should sign the thumbnail with the public signer and VIDEO_URL_TTL_SECONDS', async () => {
+    await service.getPublicVideo(CODE);
+
+    expect(storage.presignGetObject).toHaveBeenCalledWith(
+      'videos/video-1/thumbnail.jpg',
+      { signer: 'public', ttlSeconds: storageSettings.videoUrlTtlSeconds },
+    );
+  });
+
+  it('should expose only the public fields', async () => {
+    const result = await service.getPublicVideo(CODE);
+
+    expect(result).toEqual({
+      code: CODE,
+      title: 'My video',
+      duration_seconds: 10.5,
+      width: 1280,
+      height: 720,
+      thumbnail_url: 'http://storage/thumbnail?signed',
+      created_at: '2026-12-20T10:00:00.000Z',
+    });
+  });
+
+  it('should fail loudly when a ready video has no thumbnail', async () => {
+    repo.findOneBy.mockResolvedValue(ready({ thumbnail_key: null }));
+
+    await expect(service.getPublicVideo(CODE)).rejects.toThrow(
+      /no processing metadata/,
+    );
+    expect(storage.presignGetObject).not.toHaveBeenCalled();
   });
 });

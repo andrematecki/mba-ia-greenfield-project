@@ -9,12 +9,14 @@ import {
 } from '@nestjs/swagger';
 import type { JwtPayload } from '../auth/auth.types';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { Public } from '../auth/decorators/public.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
 import { CompleteUploadResponseDto } from './dto/complete-upload-response.dto';
 import { CompleteUploadDto } from './dto/complete-upload.dto';
 import { CreateVideoResponseDto } from './dto/create-video-response.dto';
 import { CreateVideoDto } from './dto/create-video.dto';
 import { UploadStateResponseDto } from './dto/upload-state-response.dto';
+import { VideoResponseDto } from './dto/video-response.dto';
 import { VideosService } from './videos.service';
 
 @ApiTags('videos')
@@ -150,5 +152,31 @@ export class VideosController {
     @Body() dto: CompleteUploadDto,
   ): Promise<CompleteUploadResponseDto> {
     return this.videosService.completeUpload(code, user.sub, dto);
+  }
+
+  @Get(':code')
+  @Public()
+  @ApiOperation({
+    summary: 'Get the public representation of a processed video',
+    description:
+      'Anonymous access. Only videos with `processing_status = ready` are visible; any other status, an unknown code or an invalid code format all return VIDEO_NOT_FOUND. `thumbnail_url` is a short-lived pre-signed URL.',
+  })
+  @ApiParam({
+    name: 'code',
+    description: 'Public 11-char video code ([A-Za-z0-9_-]{11})',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'The processed video',
+    type: VideoResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'VIDEO_NOT_FOUND (unknown code, invalid code format or video not `ready`)',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async findOne(@Param('code') code: string): Promise<VideoResponseDto> {
+    return this.videosService.getPublicVideo(code);
   }
 }

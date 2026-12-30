@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigModule } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -7,6 +8,7 @@ import { DataSource } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh-token.entity';
 import { VerificationToken } from '../auth/entities/verification-token.entity';
 import { Channel } from '../channels/entities/channel.entity';
+import { VideoNotFoundException } from '../common/exceptions/domain.exception';
 import queueConfig from '../config/queue.config';
 import storageConfig from '../config/storage.config';
 import uploadConfig from '../config/upload.config';
@@ -473,4 +475,103 @@ describe('VideosService.markReady / markFailed (integration)', () => {
       expect(await reload(video)).toEqual(video);
     },
   );
+});
+
+describe('VideosService.getPublicVideo (integration)', () => {
+  // Minimal JPEG header bytes: MinIO only stores them, nothing decodes them.
+  const THUMBNAIL = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9,
+  ]);
+  let module: TestingModule;
+  let service: VideosService;
+  let storage: StorageService;
+  let dataSource: DataSource;
+  let channel: Channel;
+
+  beforeAll(async () => {
+    module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [storageConfig, uploadConfig, queueConfig],
+        }),
+        TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        QueueModule,
+        VideosModule,
+      ],
+    }).compile();
+    service = module.get(VideosService);
+    storage = module.get(StorageService);
+    dataSource = module.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await clearTestBucket('videos/');
+    await module.close();
+  });
+
+  beforeEach(async () => {
+    await cleanAllTables(dataSource);
+    await clearTestBucket('videos/');
+    const user = await dataSource
+      .getRepository(User)
+      .save({ email: 'videos_public_int@example.com', password: 'hashed' });
+    channel = await dataSource.getRepository(Channel).save({
+      name: 'videos_public_int',
+      nickname: 'videos_public_int',
+      user_id: user.id,
+    });
+  });
+
+  async function insertVideo(status: VideoProcessingStatus): Promise<Video> {
+    const id = randomUUID();
+    const thumbnailKey = `videos/${id}/thumbnail.jpg`;
+    await dataSource.getRepository(Video).insert({
+      id,
+      code: generateVideoCode(),
+      channel_id: channel.id,
+      title: 'clip',
+      original_filename: 'clip.mp4',
+      content_type: 'video/mp4',
+      size_bytes: 1024,
+      processing_status: status,
+      storage_key: `videos/${id}/original.mp4`,
+      thumbnail_key: thumbnailKey,
+      duration_seconds: 3.02,
+      width: 640,
+      height: 360,
+      video_codec: 'h264',
+      audio_codec: 'aac',
+    });
+    await storage.putObject(thumbnailKey, THUMBNAIL, 'image/jpeg');
+    return dataSource.getRepository(Video).findOneByOrFail({ id });
+  }
+
+  it('returns a thumbnail_url that serves the JPEG from the storage', async () => {
+    const video = await insertVideo(VideoProcessingStatus.READY);
+
+    const result = await service.getPublicVideo(video.code);
+
+    expect(result).toEqual({
+      code: video.code,
+      title: 'clip',
+      duration_seconds: 3.02,
+      width: 640,
+      height: 360,
+      thumbnail_url: expect.any(String),
+      created_at: video.created_at.toISOString(),
+    });
+    const res = await fetch(result.thumbnail_url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/jpeg');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(THUMBNAIL);
+  });
+
+  it('raises VIDEO_NOT_FOUND for a stored video that is not ready', async () => {
+    const video = await insertVideo(VideoProcessingStatus.PROCESSING);
+
+    await expect(service.getPublicVideo(video.code)).rejects.toBeInstanceOf(
+      VideoNotFoundException,
+    );
+  });
 });
