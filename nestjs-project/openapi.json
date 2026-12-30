@@ -7,7 +7,14 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "tags": [
@@ -81,7 +88,16 @@
       "get": {
         "description": "Validates the confirmation token and marks the user's email as confirmed.",
         "operationId": "AuthController_confirmEmail",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "Email confirmed successfully"
@@ -438,6 +454,400 @@
           "auth"
         ]
       }
+    },
+    "/videos": {
+      "post": {
+        "description": "Creates the video as a draft in the authenticated user channel, starts a multipart upload in the object storage and returns one pre-signed PUT URL per part. The API never receives the video bytes.",
+        "operationId": "VideosController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVideoDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft created; upload the parts to the returned URLs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateVideoResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UNSUPPORTED_VIDEO_FORMAT (not MP4/WebM or extension and content type mismatch) or UPLOAD_TOO_LARGE (size above UPLOAD_MAX_BYTES)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Pre-register a video and start its upload",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{code}/upload": {
+      "get": {
+        "description": "Owner only. For a draft, lists the parts already received by the object storage and returns new pre-signed PUT URLs only for the missing parts. For any other status, `upload` is null.",
+        "operationId": "VideosController_getUploadState",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "description": "Public 11-char video code ([A-Za-z0-9_-]{11})",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current upload state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadStateResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VIDEO_ACCESS_DENIED (video belongs to another channel)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "VIDEO_NOT_FOUND (unknown code or invalid code format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Get the upload state to resume an interrupted upload",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{code}/upload/complete": {
+      "post": {
+        "description": "Owner only. Completes the multipart upload from the parts collected by the client, checks the real size against `size_bytes` and moves the video to `processing`, queueing it for processing. Idempotent while the video is `processing`; also reconciles a completion interrupted after the storage assembled the file.",
+        "operationId": "VideosController_completeUpload",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "description": "Public 11-char video code ([A-Za-z0-9_-]{11})",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteUploadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Upload completed; the video is queued for processing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompleteUploadResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VIDEO_ACCESS_DENIED (video belongs to another channel)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "VIDEO_NOT_FOUND (unknown code or invalid code format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "UPLOAD_ALREADY_COMPLETED (the video is already `ready` or `failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "UPLOAD_INCOMPLETE (the storage rejected the list of parts) or UPLOAD_SIZE_MISMATCH (the assembled file size differs from `size_bytes`; the file is removed and the video marked `failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Complete the upload and queue the video for processing",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{code}/stream": {
+      "get": {
+        "description": "Anonymous access, `ready` videos only. Redirects to a short-lived pre-signed GET URL of the original file; the object storage serves `Range` requests (206) on it, so the API never relays the bytes.",
+        "operationId": "VideosController_stream",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "description": "Public 11-char video code ([A-Za-z0-9_-]{11})",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the pre-signed URL of the video file (`Location`), with `Cache-Control: no-store`"
+          },
+          "404": {
+            "description": "VIDEO_NOT_FOUND (unknown code, invalid code format or video not `ready`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Stream a processed video",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{code}/download": {
+      "get": {
+        "description": "Owner only, any status but `draft`. Redirects to a short-lived pre-signed GET URL that the object storage serves with `Content-Disposition: attachment; filename=\"{original_filename}\"`.",
+        "operationId": "VideosController_download",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "description": "Public 11-char video code ([A-Za-z0-9_-]{11})",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the pre-signed download URL (`Location`), with `Cache-Control: no-store`"
+          },
+          "401": {
+            "description": "Missing or invalid access token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "VIDEO_ACCESS_DENIED (video belongs to another channel)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "VIDEO_NOT_FOUND (unknown code or invalid code format)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "UPLOAD_NOT_COMPLETED (the video is still a `draft`; the original file does not exist yet)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Download the original video file",
+        "tags": [
+          "videos"
+        ]
+      }
+    },
+    "/videos/{code}": {
+      "get": {
+        "description": "Anonymous access. Only videos with `processing_status = ready` are visible; any other status, an unknown code or an invalid code format all return VIDEO_NOT_FOUND. `thumbnail_url` is a short-lived pre-signed URL.",
+        "operationId": "VideosController_findOne",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "description": "Public 11-char video code ([A-Za-z0-9_-]{11})",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The processed video",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoResponseDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "VIDEO_NOT_FOUND (unknown code, invalid code format or video not `ready`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Get the public representation of a processed video",
+        "tags": [
+          "videos"
+        ]
+      }
     }
   },
   "info": {
@@ -459,27 +869,365 @@
     "schemas": {
       "RegisterDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
       },
       "ResendConfirmationDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
       },
       "LoginDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
       },
       "RefreshTokenDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ]
       },
       "ForgotPasswordDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          }
+        },
+        "required": [
+          "email"
+        ]
       },
       "ResetPasswordDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "token",
+          "new_password"
+        ]
+      },
+      "CreateVideoDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "Original file name, including the `.mp4` or `.webm` extension.",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content_type": {
+            "type": "string",
+            "description": "MIME type: `video/mp4` or `video/webm`, matching the extension."
+          },
+          "size_bytes": {
+            "type": "number",
+            "description": "Total file size in bytes, up to `UPLOAD_MAX_BYTES`.",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "filename",
+          "content_type",
+          "size_bytes"
+        ]
+      },
+      "PresignedPartUrlDto": {
+        "type": "object",
+        "properties": {
+          "part_number": {
+            "type": "number"
+          },
+          "url": {
+            "type": "string",
+            "description": "Pre-signed `PUT` URL for this part."
+          }
+        },
+        "required": [
+          "part_number",
+          "url"
+        ]
+      },
+      "CreateVideoUploadDto": {
+        "type": "object",
+        "properties": {
+          "part_size_bytes": {
+            "type": "number"
+          },
+          "part_count": {
+            "type": "number",
+            "description": "`ceil(size_bytes / part_size_bytes)`."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "ISO-8601 expiration of the part URLs."
+          },
+          "part_urls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresignedPartUrlDto"
+            }
+          }
+        },
+        "required": [
+          "part_size_bytes",
+          "part_count",
+          "expires_at",
+          "part_urls"
+        ]
+      },
+      "CreateVideoResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Public 11-char video code."
+          },
+          "title": {
+            "type": "string"
+          },
+          "processing_status": {
+            "type": "string",
+            "description": "Always `draft` right after the pre-registration."
+          },
+          "upload": {
+            "$ref": "#/components/schemas/CreateVideoUploadDto"
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "processing_status",
+          "upload"
+        ]
+      },
+      "UploadedPartDto": {
+        "type": "object",
+        "properties": {
+          "part_number": {
+            "type": "number"
+          },
+          "etag": {
+            "type": "string",
+            "description": "ETag returned by the storage for this part."
+          },
+          "size_bytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "part_number",
+          "etag",
+          "size_bytes"
+        ]
+      },
+      "UploadStateDto": {
+        "type": "object",
+        "properties": {
+          "part_size_bytes": {
+            "type": "number"
+          },
+          "part_count": {
+            "type": "number",
+            "description": "`ceil(size_bytes / part_size_bytes)`."
+          },
+          "expires_at": {
+            "type": "string",
+            "description": "ISO-8601 expiration of the new part URLs."
+          },
+          "uploaded_parts": {
+            "description": "Parts already received by the storage.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadedPartDto"
+            }
+          },
+          "part_urls": {
+            "description": "New pre-signed `PUT` URLs, only for the parts still missing.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresignedPartUrlDto"
+            }
+          }
+        },
+        "required": [
+          "part_size_bytes",
+          "part_count",
+          "expires_at",
+          "uploaded_parts",
+          "part_urls"
+        ]
+      },
+      "UploadStateResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Public 11-char video code."
+          },
+          "processing_status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "processing",
+              "ready",
+              "failed"
+            ]
+          },
+          "upload": {
+            "nullable": true,
+            "description": "`null` when `processing_status` is not `draft`.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UploadStateDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "processing_status",
+          "upload"
+        ]
+      },
+      "CompletedPartDto": {
+        "type": "object",
+        "properties": {
+          "part_number": {
+            "type": "number",
+            "description": "Part number, as used in the `PUT` to the part URL.",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "etag": {
+            "type": "string",
+            "description": "`ETag` header returned by the storage for this part's `PUT`."
+          }
+        },
+        "required": [
+          "part_number",
+          "etag"
+        ]
+      },
+      "CompleteUploadDto": {
+        "type": "object",
+        "properties": {
+          "parts": {
+            "description": "Every uploaded part, each `part_number` at most once.",
+            "uniqueItems": true,
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompletedPartDto"
+            }
+          }
+        },
+        "required": [
+          "parts"
+        ]
+      },
+      "CompleteUploadResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Public 11-char video code."
+          },
+          "processing_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "processing_status"
+        ]
+      },
+      "VideoResponseDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Public 11-char video code."
+          },
+          "title": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number",
+            "nullable": true,
+            "description": "`null` when the container does not declare a duration."
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "thumbnail_url": {
+            "type": "string",
+            "description": "Short-lived pre-signed `GET` URL for the thumbnail (JPEG)."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "ISO-8601 creation timestamp."
+          }
+        },
+        "required": [
+          "code",
+          "title",
+          "duration_seconds",
+          "width",
+          "height",
+          "thumbnail_url",
+          "created_at"
+        ]
       },
       "ApiErrorEnvelope": {
         "type": "object",

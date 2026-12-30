@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa da Fase 03</title>
+<meta name="claude:search" content="Guia visual para leigos da fase de upload e processamento de vídeos de uma plataforma estilo YouTube. Mostra um diagrama de caixas e setas com o fluxo das chamadas de API entre navegador, API, banco, depósito de arquivos, fila e worker, o ciclo de status do vídeo e cartões explicando cada etapa de implementação e o que esperar dela. Parece um boletim técnico com diagrama de sequência.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6ecec);--soft:light-dark(#5b6168,#9aa6a8);--rule:light-dark(#d9dcdf,#26333a);--teal:light-dark(#0b5d63,#4fc3c9);--tint:light-dark(#e8f3f3,#13262a);--card:light-dark(#f7f8f9,#121c1f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:"Libre Caslon Text",Georgia,serif;font-weight:400;line-height:1.08;margin:0 0 12px}
+h1{font-size:clamp(32px,5vw,50px)}
+h2{font-size:clamp(26px,3.4vw,36px)}
+h3{font-size:17px;margin:0 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.lead{font-size:18px;color:var(--soft)}
+.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:20px;padding-block:12px;border-bottom:1px solid var(--rule);font-size:15px}
+nav a{color:var(--teal);text-decoration:none;white-space:nowrap}
+figure{margin:20px 0 0}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px;max-width:80ch}
+#seq{display:block;width:100%;min-width:820px;height:auto}
+.key{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--soft);margin-top:14px}
+.key span::before{content:"";display:inline-block;width:26px;height:0;border-top:2px solid var(--ink);vertical-align:middle;margin-right:8px}
+.key .d::before{border-top-style:dashed}
+.key .t::before{border-top-color:var(--teal);border-top-width:3px}
+.tint{background:var(--tint)}
+.life{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+.st{background:var(--bg);border:1px solid var(--rule);padding:14px;border-radius:6px}
+.st b{display:block;font-size:20px;color:var(--teal);font-family:"Libre Caslon Text",serif;font-weight:400}
+.st small{display:block;color:var(--soft);font-size:14px;margin-top:4px}
+.blocks{display:grid;gap:34px;margin-top:20px}
+.block h3{font-size:14px;color:var(--soft);font-weight:500;border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:16px}
+.card .id{font-size:13px;color:var(--teal);font-weight:600}
+.card h4{font-size:17px;margin:2px 0 8px;line-height:1.3}
+.card p{font-size:15px;margin:0 0 8px}
+.card .ex{font-size:14px;border-top:1px dashed var(--rule);padding-top:8px;margin:0}
+.card .ex b{color:var(--teal);font-weight:600}
+.card .tag{display:inline-block;font-size:13px;color:var(--soft);margin-top:8px}
+.order{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;font-size:14px}
+.order span{background:var(--bg);border:1px solid var(--rule);border-radius:4px;padding:4px 8px}
+.order i{font-style:normal;color:var(--soft);align-self:center}
+.pause{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-top:16px}
+.pause div{border-left:3px solid var(--teal);padding:4px 0 4px 12px}
+code{font-size:.92em;overflow-wrap:anywhere}
+@media(max-width:600px){.life{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<h1>Fase 03: como o vídeo viaja do computador até a tela</h1>
+<p class="lead">O arquivo do vídeo <b>nunca passa pela API</b>. A API só dá as "chaves" (links assinados), e o navegador fala direto com o depósito. Um processo separado, o worker, analisa o vídeo e gera a miniatura. São 14 etapas (SIs), executadas uma de cada vez.</p>
+<nav class="scroll" aria-label="Seções">
+<a href="#fluxo">Fluxo das chamadas</a><a href="#status">Vida de um vídeo</a><a href="#sis">As 14 etapas</a><a href="#pausas">O que fazer em cada pausa</a>
+</nav>
+<figure id="fluxo">
+<div class="scroll"><svg id="seq" role="img" aria-label="Diagrama de sequência: o navegador pede à API para iniciar o upload, envia os pedaços direto ao depósito, avisa a API que terminou, a API põe um job na fila, o worker processa e marca o vídeo como pronto, e depois qualquer pessoa assiste pelo depósito via redirecionamento."></svg></div>
+<div class="key"><span>pedido</span><span class="d">resposta</span><span class="t">bytes de vídeo, direto entre navegador e depósito</span></div>
+<figcaption>Cada faixa numerada é uma etapa do uso real, com o SI que a constrói. Leia de cima para baixo: as setas mostram quem chama quem. Repare que as setas em destaque, as que carregam o vídeo, nunca passam pela API.</figcaption>
+</figure>
+</div>
+</header>
+
+<section class="band tint" id="status">
+<div class="wrap">
+<h2>Vida de um vídeo: quatro estados</h2>
+<p>Cada vídeo tem um campo <code>processing_status</code>. Ele só anda para a frente, e cada mudança acontece num ponto do fluxo acima.</p>
+<div class="life" id="life"></div>
+</div>
+</section>
+
+<section class="band" id="sis">
+<div class="wrap">
+<h2>As 14 etapas, em ordem</h2>
+<p>O <code>/implement</code> faz uma por vez e para no fim de cada uma. A primeira metade monta a base, sem nada visível para o usuário. A partir do 03.5 aparecem os endpoints.</p>
+<div class="order" id="order"></div>
+<div class="blocks" id="blocks"></div>
+</div>
+</section>
+
+<section class="band tint" id="pausas">
+<div class="wrap">
+<h2>O que fazer em cada pausa</h2>
+<p>Quando ele perguntar "Seguir para SI-03.X?", siga estes passos antes de responder.</p>
+<div class="pause">
+<div><h3>1. Leia o relatório</h3><p>Ele diz o que criou e quantos testes passaram. Compare com o cartão do SI nesta página.</p></div>
+<div><h3>2. Confira o "o que esperar"</h3><p>Cada cartão tem um teste que você mesmo pode fazer ou ver passar.</p></div>
+<div><h3>3. Peça revisão e commit</h3><p>"Revise o SI-03.X e faça o commit". Um commit por SI deixa o histórico fácil de entender.</p></div>
+<div><h3>4. Responda "sim"</h3><p>Só então ele passa para o próximo. Para parar, basta não responder. Depois, <code>/implement fase 03</code> retoma.</p></div>
+</div>
+</div>
+</section>
+
+<script>
+{
+const lanes=["Navegador","API (NestJS)","Depósito (MinIO)","Banco (Postgres)","Fila (Valkey)","Worker (FFmpeg)"];
+const N=0,A=1,S=2,D=3,F=4,W=5;
+// [de, para, texto, tipo]  tipo: r=resposta, t=bytes de vídeo, tr=resposta com bytes, n=nota no próprio raio
+const steps=[
+ ["1 · Iniciar o upload — SI-03.5",[
+  [N,A,"POST /videos  (nome, tipo, tamanho)"],
+  [A,A,"confere MP4/WebM e limite de 10 GB","n"],
+  [A,S,"CreateMultipartUpload"],
+  [A,D,"INSERT vídeo (draft)"],
+  [A,N,"201  code + links assinados das partes","r"]]],
+ ["2 · Enviar os pedaços direto ao depósito — SI-03.3/03.5",[
+  [N,S,"PUT parte 1, 2, 3…  (link assinado)","t"],
+  [S,N,"200 + ETag de cada parte","tr"]]],
+ ["3 · Retomar se a conexão cair (opcional) — SI-03.6",[
+  [N,A,"GET /videos/:code/upload"],
+  [A,S,"ListParts"],
+  [A,N,"partes já recebidas + links das que faltam","r"]]],
+ ["4 · Avisar que terminou — SI-03.7.1/03.7.2",[
+  [N,A,"POST /videos/:code/upload/complete  (partes + ETags)"],
+  [A,S,"CompleteMultipartUpload (junta as partes)"],
+  [A,S,"HeadObject (confere o tamanho)"],
+  [A,D,"UPDATE status = processing"],
+  [A,F,"add job process-video (jobId = id)"],
+  [A,N,"202  processing","r"]]],
+ ["5 · Processar em segundo plano — SI-03.8.1/03.8.2/03.8.3",[
+  [F,W,"entrega o job { videoId }"],
+  [W,D,"confere: ainda está processing?"],
+  [W,S,"ffprobe lê trechos: duração, codecs"],
+  [W,W,"formato é MP4/WebM de verdade?","n"],
+  [W,S,"ffmpeg tira a miniatura → PUT thumbnail.jpg"],
+  [W,D,"UPDATE ready + duração, tamanho, codecs"]]],
+ ["6 · Assistir (qualquer pessoa) — SI-03.9/03.10",[
+  [N,A,"GET /videos/:code"],
+  [A,D,"busca vídeo ready"],
+  [A,N,"200  título, duração, link da miniatura","r"],
+  [N,A,"GET /videos/:code/stream"],
+  [A,N,"302  vá para este link assinado","r"],
+  [N,S,"GET com Range (pular para 1:20)","t"],
+  [S,N,"206  só aquele trecho do vídeo","tr"]]],
+ ["7 · Baixar o original (só o dono) — SI-03.10",[
+  [N,A,"GET /videos/:code/download  (logado)"],
+  [A,N,"302  link assinado “attachment”","r"],
+  [N,S,"GET → arquivo original","t"]]]
+];
+const svg=document.getElementById("seq");
+const esc=s=>s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const W0=1180,top=70,row=34,head=40,lx=i=>95+i*198;
+let y=top,out="";
+let body="";
+for(const [title,msgs] of steps){
+  y+=8;
+  body+=`<rect x="8" y="${y}" width="${W0-16}" height="28" fill="var(--tint)"/><text x="18" y="${y+19}" font-size="13" font-weight="600" fill="var(--teal)">${esc(title)}</text>`;
+  y+=head;
+  for(const [f,t,txt,k=""] of msgs){
+    const isT=k.includes("t"),isR=k.includes("r");
+    const col=isT?"var(--teal)":"currentColor";
+    if(k==="n"){
+      const w=txt.length*6.3+20,x=Math.min(lx(f)-w/2,W0-w-6),cx=x+w/2;
+      body+=`<rect x="${x}" y="${y-14}" width="${w}" height="24" rx="4" fill="var(--bg)" stroke="var(--rule)"/><text x="${cx}" y="${y+2}" font-size="12" text-anchor="middle" font-style="italic" fill="var(--soft)">${esc(txt)}</text>`;
+    }else{
+      const x1=lx(f),x2=lx(t),dir=x2>x1?1:-1;
+      body+=`<line x1="${x1}" y1="${y}" x2="${x2-dir*7}" y2="${y}" stroke="${col}" stroke-width="${isT?3:1.4}" ${isR?'stroke-dasharray="6 4"':''} marker-end="url(#${isT?"at":"a"})"/>`;
+      const mid=(x1+x2)/2,w=txt.length*6.4+12;
+      body+=`<rect x="${mid-w/2}" y="${y-18}" width="${w}" height="15" fill="var(--bg)"/><text x="${mid}" y="${y-6}" font-size="12" text-anchor="middle" fill="${isT?"var(--teal)":"currentColor"}">${esc(txt)}</text>`;
+    }
+    y+=row;
+  }
+}
+const H=y+20;
+out+=`<defs><marker id="a" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="at" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--teal)"/></marker></defs>`;
+lanes.forEach((n,i)=>{
+  out+=`<line x1="${lx(i)}" y1="50" x2="${lx(i)}" y2="${H-10}" stroke="var(--rule)" stroke-width="1.5"/>`;
+  out+=`<rect x="${lx(i)-84}" y="10" width="168" height="38" rx="5" fill="${i===A?"var(--teal)":"var(--card)"}" stroke="${i===A?"none":"var(--rule)"}"/><text x="${lx(i)}" y="34" font-size="14" font-weight="600" text-anchor="middle" fill="${i===A?"#fff":"currentColor"}">${esc(n)}</text>`;
+});
+svg.setAttribute("viewBox",`0 0 ${W0} ${H}`);
+svg.style.color="var(--ink)";
+svg.innerHTML=out+body;
+
+const life=[
+ ["draft","rascunho","Criado no passo 1. Os pedaços ainda estão chegando."],
+ ["processing","processando","No passo 4, quando a API confirma que o arquivo está inteiro."],
+ ["ready","pronto","No fim do passo 5. Só agora o vídeo aparece em público."],
+ ["failed","falhou","Tamanho errado, formato falso ou erro repetido. Guarda o motivo e mantém o original."]];
+document.getElementById("life").innerHTML=life.map(([c,n,d])=>`<div class="st"><b>${c}</b>${n}<small>${d}</small></div>`).join("");
+
+const blocks=[
+ ["Base: as máquinas e as configurações",[
+  ["SI-03.1","Ligar as peças novas","Sobe a fila (Valkey) e o depósito (MinIO) no Docker e instala o FFmpeg na imagem.","Demora mais: os containers são reconstruídos. Em <code>docker compose ps</code>, valkey e minio aparecem <i>healthy</i>.","Sem testes automáticos (é infraestrutura)"],
+  ["SI-03.2","Configurações e ambiente de teste","Cria as variáveis de S3, upload e fila, mais o <code>.env.test</code>, para os testes usarem um depósito e uma fila separados.","A API recusa subir se faltar <code>S3_BUCKET</code>. Nos testes, o bucket é <code>streamtube-test</code>.","2 testes de integração"],
+  ["SI-03.3","Cliente do depósito","Um módulo que sabe tudo de S3: abrir upload em partes, gerar links assinados, juntar partes, ler trechos.","Testes enviam pedaços de verdade ao MinIO e pedem um trecho de 100 bytes (resposta 206).","Integração com MinIO real"],
+  ["SI-03.4","A tabela de vídeos","Entidade <code>Video</code>, migration, gerador do código público de 11 caracteres e “qual é o canal deste usuário”.","Uma migration nova em <code>src/database/migrations</code>. Um vídeo de 10 GB cabe no campo de tamanho.","5 arquivos de teste"]]],
+ ["Upload: passos 1 a 4 do fluxo",[
+  ["SI-03.5","POST /videos: iniciar","Cadastra o vídeo como rascunho e devolve um link assinado para cada parte.","Formato errado → 422. Acima de 10 GB → 422. Sem login → 401. Primeiro endpoint testável no Swagger.","Unit + integração + e2e"],
+  ["SI-03.6","GET /videos/:code/upload: retomar","Se a internet cair, mostra o que já chegou e dá links só para o que falta.","Com 1 de 3 partes enviada, volta a parte 1 como recebida e links para 2 e 3.","Unit + integração + e2e"],
+  ["SI-03.7.1","A fila","Conecta a API ao Valkey e cria a fila <code>video-processing</code>.","Mesmo job adicionado duas vezes vira um só. Testes usam um prefixo próprio.","Integração com Valkey real"],
+  ["SI-03.7.2","POST …/complete: “terminei”","Junta as partes, confere o tamanho, muda para <code>processing</code> e põe o job na fila.","Chamar duas vezes não duplica. Se a API caiu no meio, a próxima chamada se recupera. Tamanho errado → <code>failed</code>.","Unit + integração + e2e"]]],
+ ["Processamento: passo 5",[
+  ["SI-03.8.1","Falar com o FFmpeg","Lê duração, resolução e codecs (ffprobe) e tira a miniatura (ffmpeg), lendo direto do depósito.","Vídeos de teste são gerados na hora pelo próprio ffmpeg. Nenhum arquivo de vídeo vai para o git.","Unit + integração"],
+  ["SI-03.8.2","O consumidor da fila","Pega o job, analisa, gera a miniatura e marca <code>ready</code> ou <code>failed</code> com o motivo.","Formato falso falha na hora, sem novas tentativas. Erro temporário tenta 3 vezes.","Unit + integração"],
+  ["SI-03.8.3","O container do worker","Roda o consumidor num processo e container próprios (<code>video-worker</code>), para o FFmpeg não travar a API.","Um serviço novo em <code>docker compose ps</code>. Um upload pela API chega a <code>ready</code> sozinho.","1 teste de integração"]]],
+ ["Entrega: passos 6 e 7",[
+  ["SI-03.9","GET /videos/:code: página pública","Mostra título, duração e miniatura de um vídeo pronto, sem precisar de login.","Vídeo não pronto → 404, até para o dono. O link da miniatura expira (2 s nos testes).","Unit + integração + e2e"],
+  ["SI-03.10","Assistir e baixar","Stream e download respondem 302: “vá buscar no depósito com este link”.","Pedir um trecho do vídeo volta 206. O download sai com o nome original, e só o dono baixa.","Unit + integração + e2e"]]],
+ ["Fechamento",[
+  ["SI-03.11","Documentação","Corrige o guia de testes (MinIO real em vez de pasta local) e atualiza o <code>openapi.json</code>.","Os 6 endpoints aparecem no OpenAPI. Em seguida vem a verificação final: testes, tsc, lint e build.","1 teste de integração"]]]
+];
+document.getElementById("order").innerHTML=blocks.flatMap(b=>b[1].map(s=>`<span>${s[0].replace("SI-","")}</span>`)).join('<i>→</i>');
+document.getElementById("blocks").innerHTML=blocks.map(([t,cs])=>`<div class="block"><h3>${t}</h3><div class="cards">${cs.map(([id,h,what,ex,tag])=>`<div class="card"><div class="id">${id}</div><h4>${h}</h4><p>${what}</p><p class="ex"><b>O que esperar:</b> ${ex}</p><span class="tag">${tag}</span></div>`).join("")}</div></div>`).join("");
+}
+</script>
+</body>
+</html>

@@ -48,3 +48,79 @@ export class TokenReuseDetectedException extends DomainException {
     );
   }
 }
+
+export class UnsupportedVideoFormatException extends DomainException {
+  constructor() {
+    super(
+      'UNSUPPORTED_VIDEO_FORMAT',
+      422,
+      'Only MP4 (video/mp4) and WebM (video/webm) files are accepted, with matching extension and content type',
+    );
+  }
+}
+
+export class UploadTooLargeException extends DomainException {
+  constructor(maxBytes: number) {
+    super(
+      'UPLOAD_TOO_LARGE',
+      422,
+      `File size exceeds the maximum of ${maxBytes} bytes`,
+    );
+  }
+}
+
+export class VideoNotFoundException extends DomainException {
+  constructor() {
+    super('VIDEO_NOT_FOUND', 404, 'Video not found');
+  }
+}
+
+export class VideoAccessDeniedException extends DomainException {
+  constructor() {
+    super(
+      'VIDEO_ACCESS_DENIED',
+      403,
+      'Only the owner of the video channel can access this resource',
+    );
+  }
+}
+
+export class UploadAlreadyCompletedException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_ALREADY_COMPLETED',
+      409,
+      'The upload of this video has already been completed',
+    );
+  }
+}
+
+export class UploadIncompleteException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_INCOMPLETE',
+      422,
+      'The storage rejected the list of parts: a part is missing, has an invalid ETag or is below the minimum size',
+    );
+  }
+}
+
+export class UploadSizeMismatchException extends DomainException {
+  constructor(expectedBytes: number, actualBytes: number) {
+    super(
+      'UPLOAD_SIZE_MISMATCH',
+      422,
+      `Uploaded file has ${actualBytes} bytes but ${expectedBytes} bytes were declared`,
+    );
+  }
+}
+
+export class UploadNotCompletedException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_NOT_COMPLETED',
+      409,
+      'The upload of this video has not been completed yet',
+    );
+  }
+}
