@@ -114,3 +114,13 @@ export class UploadSizeMismatchException extends DomainException {
     );
   }
 }
+
+export class UploadNotCompletedException extends DomainException {
+  constructor() {
+    super(
+      'UPLOAD_NOT_COMPLETED',
+      409,
+      'The upload of this video has not been completed yet',
+    );
+  }
+}

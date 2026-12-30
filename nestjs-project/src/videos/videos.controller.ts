@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Redirect,
+  type HttpRedirectResponse,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -152,6 +163,82 @@ export class VideosController {
     @Body() dto: CompleteUploadDto,
   ): Promise<CompleteUploadResponseDto> {
     return this.videosService.completeUpload(code, user.sub, dto);
+  }
+
+  @Get(':code/stream')
+  @Public()
+  @Redirect()
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: 'Stream a processed video',
+    description:
+      'Anonymous access, `ready` videos only. Redirects to a short-lived pre-signed GET URL of the original file; the object storage serves `Range` requests (206) on it, so the API never relays the bytes.',
+  })
+  @ApiParam({
+    name: 'code',
+    description: 'Public 11-char video code ([A-Za-z0-9_-]{11})',
+  })
+  @ApiResponse({
+    status: 302,
+    description:
+      'Redirect to the pre-signed URL of the video file (`Location`), with `Cache-Control: no-store`',
+  })
+  @ApiResponse({
+    status: 404,
+    description:
+      'VIDEO_NOT_FOUND (unknown code, invalid code format or video not `ready`)',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async stream(@Param('code') code: string): Promise<HttpRedirectResponse> {
+    const url = await this.videosService.getStreamUrl(code);
+    return { url, statusCode: HttpStatus.FOUND };
+  }
+
+  @Get(':code/download')
+  @Redirect()
+  @Header('Cache-Control', 'no-store')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Download the original video file',
+    description:
+      'Owner only, any status but `draft`. Redirects to a short-lived pre-signed GET URL that the object storage serves with `Content-Disposition: attachment; filename="{original_filename}"`.',
+  })
+  @ApiParam({
+    name: 'code',
+    description: 'Public 11-char video code ([A-Za-z0-9_-]{11})',
+  })
+  @ApiResponse({
+    status: 302,
+    description:
+      'Redirect to the pre-signed download URL (`Location`), with `Cache-Control: no-store`',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Missing or invalid access token',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'VIDEO_ACCESS_DENIED (video belongs to another channel)',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'VIDEO_NOT_FOUND (unknown code or invalid code format)',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      'UPLOAD_NOT_COMPLETED (the video is still a `draft`; the original file does not exist yet)',
+    schema: { $ref: getSchemaPath(ApiErrorEnvelope) },
+  })
+  async download(
+    @CurrentUser() user: JwtPayload,
+    @Param('code') code: string,
+  ): Promise<HttpRedirectResponse> {
+    const url = await this.videosService.getDownloadUrl(code, user.sub);
+    return { url, statusCode: HttpStatus.FOUND };
   }
 
   @Get(':code')

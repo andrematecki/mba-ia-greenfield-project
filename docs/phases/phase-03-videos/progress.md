@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 12/14 completed
+**SIs:** 13/14 completed
 
 ### SI-03.1 — Infra: serviços de fila e object storage no Compose
 - **Status:** completed
@@ -145,9 +145,14 @@
   - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.10 — Endpoints GET /videos/:code/stream e GET /videos/:code/download
-- **Status:** pending
-- **Tests:** —
-- **Observations:** —
+- **Status:** completed
+- **Tests:** 81 passing (`videos.service.spec.ts` + `videos.service.integration-spec.ts` 75, com os casos antigos; e2e `test/videos-stream-download.e2e-spec.ts` com os 6 cenários do spec); `tsc --noEmit` exit 0; eslint sem erros
+- **Observations:**
+  - As rotas usam `@Redirect()` + `@Header('Cache-Control', 'no-store')` e devolvem `HttpRedirectResponse` (`HttpStatus.FOUND`). No `@nestjs/core` 11.1.16, os headers de `@Header` são aplicados antes do redirect (verificado no `router-execution-context`).
+  - Escape do nome (`attachmentDisposition`, exportada do `videos.service.ts`): remove caracteres de controle (o que impede header injection) e escapa `"` e `\`. **Fora do plano:** um nome com caracteres não ASCII ganha também a forma RFC 6266 `filename*=UTF-8''…`, com fallback ASCII (`_`) em `filename`. Sem isso, o MinIO devolveria bytes UTF-8 crus no header e o navegador os leria como latin1. Nomes ASCII seguem o formato exato do contrato (`attachment; filename="…"`).
+  - O download assina com o client público, como o stream: o `Location` vai para o navegador.
+  - O e2e sobe o original pelo fluxo real (POST /videos → PUT da parte pré-assinada → POST /complete) e depois ajusta o status via `DataSource`. Como a conclusão enfileira um job na fila de teste, a suíte faz `obliterateTestQueue` no `beforeEach`/`afterAll`.
+  - `TaskCreate`/`TaskUpdate` continuam indisponíveis nesta sessão; o acompanhamento fica no `progress.md`.
 
 ### SI-03.11 — Docs: guia de testes com infra real e `openapi.json` atualizado
 - **Status:** pending

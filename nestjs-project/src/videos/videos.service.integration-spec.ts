@@ -575,3 +575,97 @@ describe('VideosService.getPublicVideo (integration)', () => {
     );
   });
 });
+
+describe('VideosService.getStreamUrl / getDownloadUrl (integration)', () => {
+  // Deterministic, non-repeating bytes, so a wrong byte range shows up.
+  const ORIGINAL = Buffer.from(
+    Array.from({ length: 4096 }, (_, i) => (i * 31 + 7) % 256),
+  );
+  let module: TestingModule;
+  let service: VideosService;
+  let storage: StorageService;
+  let dataSource: DataSource;
+  let owner: User;
+  let channel: Channel;
+
+  beforeAll(async () => {
+    module = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [storageConfig, uploadConfig, queueConfig],
+        }),
+        TypeOrmModule.forRoot(createTestDataSource(ALL_ENTITIES).options),
+        QueueModule,
+        VideosModule,
+      ],
+    }).compile();
+    service = module.get(VideosService);
+    storage = module.get(StorageService);
+    dataSource = module.get(DataSource);
+  });
+
+  afterAll(async () => {
+    await clearTestBucket('videos/');
+    await module.close();
+  });
+
+  beforeEach(async () => {
+    await cleanAllTables(dataSource);
+    await clearTestBucket('videos/');
+    owner = await dataSource
+      .getRepository(User)
+      .save({ email: 'videos_stream_int@example.com', password: 'hashed' });
+    channel = await dataSource.getRepository(Channel).save({
+      name: 'videos_stream_int',
+      nickname: 'videos_stream_int',
+      user_id: owner.id,
+    });
+  });
+
+  async function insertVideo(status: VideoProcessingStatus): Promise<Video> {
+    const id = randomUUID();
+    const storageKey = `videos/${id}/original.mp4`;
+    await dataSource.getRepository(Video).insert({
+      id,
+      code: generateVideoCode(),
+      channel_id: channel.id,
+      title: 'clip',
+      original_filename: 'meu "clip".mp4',
+      content_type: 'video/mp4',
+      size_bytes: ORIGINAL.length,
+      processing_status: status,
+      storage_key: storageKey,
+    });
+    await storage.putObject(storageKey, ORIGINAL, 'video/mp4');
+    return dataSource.getRepository(Video).findOneByOrFail({ id });
+  }
+
+  it('returns a stream URL on which the storage serves Range requests with 206', async () => {
+    const video = await insertVideo(VideoProcessingStatus.READY);
+
+    const url = await service.getStreamUrl(video.code);
+
+    const res = await fetch(url, { headers: { Range: 'bytes=0-1023' } });
+    expect(res.status).toBe(206);
+    expect(res.headers.get('content-range')).toBe(
+      `bytes 0-1023/${ORIGINAL.length}`,
+    );
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(
+      ORIGINAL.subarray(0, 1024),
+    );
+  });
+
+  it('returns a download URL that the storage serves as an attachment', async () => {
+    const video = await insertVideo(VideoProcessingStatus.READY);
+
+    const url = await service.getDownloadUrl(video.code, owner.id);
+
+    const res = await fetch(url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toBe(
+      'attachment; filename="meu \\"clip\\".mp4"',
+    );
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(ORIGINAL);
+  });
+});

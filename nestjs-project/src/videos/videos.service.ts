@@ -10,6 +10,7 @@ import {
   UnsupportedVideoFormatException,
   UploadAlreadyCompletedException,
   UploadIncompleteException,
+  UploadNotCompletedException,
   UploadSizeMismatchException,
   UploadTooLargeException,
   VideoAccessDeniedException,
@@ -73,6 +74,27 @@ function splitExtension(filename: string): { base: string; ext: string } {
     base: filename.slice(0, dot),
     ext: filename.slice(dot + 1).toLowerCase(),
   };
+}
+
+/**
+ * `Content-Disposition` value for downloading the original file. Control
+ * characters are removed and `"`/`\` escaped, so the name cannot break out of
+ * the quoted string. A name with non-ASCII characters also gets the RFC 6266
+ * `filename*` form (UTF-8), with an ASCII fallback in `filename`.
+ */
+export function attachmentDisposition(filename: string): string {
+  // eslint-disable-next-line no-control-regex
+  const clean = filename.replace(/[\u0000-\u001f\u007f]/g, '');
+  const quote = (value: string): string => value.replace(/["\\]/g, '\\$&');
+  if (/^[ -~]*$/.test(clean)) {
+    return `attachment; filename="${quote(clean)}"`;
+  }
+  const fallback = clean.replace(/[^ -~]/g, '_');
+  const encoded = encodeURIComponent(clean).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${quote(fallback)}"; filename*=UTF-8''${encoded}`;
 }
 
 /** Metadata the worker extracts from a processed video. */
@@ -233,6 +255,35 @@ export class VideosService {
       thumbnail_url: thumbnailUrl,
       created_at: video.created_at.toISOString(),
     };
+  }
+
+  /**
+   * Short-lived pre-signed GET URL of the original file, for streaming. The
+   * storage serves `Range` requests on it, so the API never relays bytes.
+   */
+  async getStreamUrl(code: string): Promise<string> {
+    const video = await this.findPublicByCode(code);
+    return this.storageService.presignGetObject(video.storage_key, {
+      signer: 'public',
+      ttlSeconds: this.storage.videoUrlTtlSeconds,
+    });
+  }
+
+  /**
+   * Short-lived pre-signed GET URL of the original file that the storage
+   * serves as an attachment named after `original_filename`. Any status but
+   * `draft` has the original file in the storage.
+   */
+  async getDownloadUrl(code: string, userId: string): Promise<string> {
+    const video = await this.findOwnedByCode(code, userId);
+    if (video.processing_status === VideoProcessingStatus.DRAFT) {
+      throw new UploadNotCompletedException();
+    }
+    return this.storageService.presignGetObject(video.storage_key, {
+      signer: 'public',
+      ttlSeconds: this.storage.videoUrlTtlSeconds,
+      contentDisposition: attachmentDisposition(video.original_filename),
+    });
   }
 
   findById(id: string): Promise<Video | null> {

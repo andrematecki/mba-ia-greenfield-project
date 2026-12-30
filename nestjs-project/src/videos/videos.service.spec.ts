@@ -8,6 +8,7 @@ import {
   UnsupportedVideoFormatException,
   UploadAlreadyCompletedException,
   UploadIncompleteException,
+  UploadNotCompletedException,
   UploadSizeMismatchException,
   UploadTooLargeException,
   VideoAccessDeniedException,
@@ -26,7 +27,7 @@ import {
   PROCESS_VIDEO_JOB_OPTIONS,
   VIDEO_PROCESSING_QUEUE,
 } from './video-processing.constants';
-import { VideosService } from './videos.service';
+import { attachmentDisposition, VideosService } from './videos.service';
 
 const MIB = 1024 * 1024;
 const upload = {
@@ -767,5 +768,154 @@ describe('VideosService — findPublicByCode / getPublicVideo', () => {
       /no processing metadata/,
     );
     expect(storage.presignGetObject).not.toHaveBeenCalled();
+  });
+});
+
+describe('VideosService — getStreamUrl / getDownloadUrl', () => {
+  const CODE = 'AbCdEfGhIjK';
+  const OWNER_ID = 'user-1';
+  const SIGNED_URL = 'http://storage/original?signed';
+  let service: VideosService;
+  let repo: jest.Mocked<Pick<Repository<Video>, 'findOneBy'>>;
+  let storage: jest.Mocked<Pick<StorageService, 'presignGetObject'>>;
+  let channels: jest.Mocked<Pick<ChannelsService, 'findByUserId'>>;
+
+  function video(overrides: Partial<Video> = {}): Video {
+    return {
+      id: 'video-1',
+      code: CODE,
+      channel_id: 'channel-1',
+      original_filename: 'meu clip.mp4',
+      processing_status: VideoProcessingStatus.READY,
+      storage_key: 'videos/video-1/original.mp4',
+      ...overrides,
+    } as Video;
+  }
+
+  beforeEach(async () => {
+    repo = { findOneBy: jest.fn().mockResolvedValue(video()) };
+    storage = { presignGetObject: jest.fn().mockResolvedValue(SIGNED_URL) };
+    channels = {
+      findByUserId: jest.fn().mockResolvedValue({ id: 'channel-1' } as Channel),
+    };
+
+    const module = await Test.createTestingModule({
+      providers: [
+        VideosService,
+        { provide: getRepositoryToken(Video), useValue: repo },
+        { provide: StorageService, useValue: storage },
+        { provide: ChannelsService, useValue: channels },
+        { provide: uploadConfig.KEY, useValue: upload },
+        { provide: storageConfig.KEY, useValue: storageSettings },
+        { provide: getQueueToken(VIDEO_PROCESSING_QUEUE), useValue: {} },
+      ],
+    }).compile();
+
+    service = module.get(VideosService);
+  });
+
+  describe('getStreamUrl', () => {
+    it('should sign the original with the public signer and VIDEO_URL_TTL_SECONDS', async () => {
+      const url = await service.getStreamUrl(CODE);
+
+      expect(url).toBe(SIGNED_URL);
+      expect(storage.presignGetObject).toHaveBeenCalledWith(
+        'videos/video-1/original.mp4',
+        { signer: 'public', ttlSeconds: storageSettings.videoUrlTtlSeconds },
+      );
+    });
+
+    it.each([
+      VideoProcessingStatus.DRAFT,
+      VideoProcessingStatus.PROCESSING,
+      VideoProcessingStatus.FAILED,
+    ])('should raise VIDEO_NOT_FOUND for a %s video', async (status) => {
+      repo.findOneBy.mockResolvedValue(video({ processing_status: status }));
+
+      await expect(service.getStreamUrl(CODE)).rejects.toBeInstanceOf(
+        VideoNotFoundException,
+      );
+      expect(storage.presignGetObject).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getDownloadUrl', () => {
+    it.each([
+      VideoProcessingStatus.READY,
+      VideoProcessingStatus.PROCESSING,
+      VideoProcessingStatus.FAILED,
+    ])(
+      'should sign an attachment of the original for a %s video',
+      async (status) => {
+        repo.findOneBy.mockResolvedValue(video({ processing_status: status }));
+
+        const url = await service.getDownloadUrl(CODE, OWNER_ID);
+
+        expect(url).toBe(SIGNED_URL);
+        expect(storage.presignGetObject).toHaveBeenCalledWith(
+          'videos/video-1/original.mp4',
+          {
+            signer: 'public',
+            ttlSeconds: storageSettings.videoUrlTtlSeconds,
+            contentDisposition: 'attachment; filename="meu clip.mp4"',
+          },
+        );
+      },
+    );
+
+    it('should raise UPLOAD_NOT_COMPLETED for a draft video', async () => {
+      repo.findOneBy.mockResolvedValue(
+        video({ processing_status: VideoProcessingStatus.DRAFT }),
+      );
+
+      await expect(
+        service.getDownloadUrl(CODE, OWNER_ID),
+      ).rejects.toBeInstanceOf(UploadNotCompletedException);
+      expect(storage.presignGetObject).not.toHaveBeenCalled();
+    });
+
+    it('should raise VIDEO_ACCESS_DENIED for a user of another channel', async () => {
+      channels.findByUserId.mockResolvedValue({ id: 'channel-2' } as Channel);
+
+      await expect(
+        service.getDownloadUrl(CODE, 'user-2'),
+      ).rejects.toBeInstanceOf(VideoAccessDeniedException);
+      expect(storage.presignGetObject).not.toHaveBeenCalled();
+    });
+
+    it('should raise VIDEO_NOT_FOUND for an unknown code', async () => {
+      repo.findOneBy.mockResolvedValue(null);
+
+      await expect(
+        service.getDownloadUrl(CODE, OWNER_ID),
+      ).rejects.toBeInstanceOf(VideoNotFoundException);
+    });
+  });
+});
+
+describe('attachmentDisposition', () => {
+  it('should quote a plain ASCII filename as is', () => {
+    expect(attachmentDisposition('meu clip.mp4')).toBe(
+      'attachment; filename="meu clip.mp4"',
+    );
+  });
+
+  it('should escape quotes and backslashes so the name stays one quoted string', () => {
+    expect(attachmentDisposition('a"b\\c.mp4')).toBe(
+      'attachment; filename="a\\"b\\\\c.mp4"',
+    );
+  });
+
+  it('should remove control characters, preventing header injection', () => {
+    expect(attachmentDisposition('a\r\nX-Evil: 1\t.mp4')).toBe(
+      'attachment; filename="aX-Evil: 1.mp4"',
+    );
+  });
+
+  it('should add the UTF-8 filename* form with an ASCII fallback for non-ASCII names', () => {
+    expect(attachmentDisposition("vídeo (1)'s.mp4")).toBe(
+      'attachment; filename="v_deo (1)\'s.mp4"; ' +
+        "filename*=UTF-8''v%C3%ADdeo%20%281%29%27s.mp4",
+    );
   });
 });
